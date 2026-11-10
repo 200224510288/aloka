@@ -1,6 +1,6 @@
 import { STANDARD_LOTTERIES, ZODIAC_SIGNS } from './constants';
 import { ZODIAC_PATH_MAP } from './zodiac-icons';
-import { LotteryResultItem, BoardType, OfficialLotteryMatchResult, OfficialVerificationSummary } from '@/types/lottery';
+import { LotteryResultItem, BoardType, LotteryDefinition, OfficialLotteryMatchResult, OfficialVerificationSummary } from '@/types/lottery';
 import { secureFormatLotteryItem } from './lottery-format-security';
 import { extractSpecialNumberFromDlbImage, getSharedWorker } from './dlb-special-extractor';
 
@@ -335,6 +335,75 @@ export function parseToIsoDate(rawDateStr?: string | null): string | null {
 }
 
 /**
+ * Extracts main winning numbers and promotional/special draw numbers from NLB HTML containers.
+ * The primary winning numbers are strictly inside the first <ol class="B">.
+ * Additional promotional/special draws (e.g. Promotional No. 1, Promotional No. 2) appear in
+ * subsequent <ol class="B"> blocks and are captured as a combined slash bonus (e.g. "3703 / 703").
+ */
+function parseNlbNumbersAndPromotions(
+  htmlFragment: string,
+  matchedDef?: LotteryDefinition | null
+): {
+  numbers: string[];
+  promotionalBonus: string | null;
+} {
+  // If it's a tiered lottery (e.g. Ada Sampatha: 2-digit, 3-digit, 4-digit in separate <ol class="B">)
+  if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
+    const rawDigits = [...htmlFragment.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+      .map(m => m[1].trim())
+      .filter(Boolean);
+    let finalNumbers = rawDigits;
+    if (rawDigits.length === 9) {
+      finalNumbers = [
+        rawDigits.slice(0, 2).join(''),
+        rawDigits.slice(2, 5).join(''),
+        rawDigits.slice(5, 9).join(''),
+      ];
+    } else if (rawDigits.length === 4) {
+      const d4 = rawDigits.join('');
+      finalNumbers = [d4.slice(2), d4.slice(1), d4];
+    }
+    return {
+      numbers: finalNumbers,
+      promotionalBonus: null,
+    };
+  }
+
+  // Check if promotional draws exist by looking for "Promotional" or "Special" markers
+  const hasPromoSpan = /<span[^>]*>[\s\S]*?(?:Promotional|Special)[\s\S]*?<\/span>/i.test(htmlFragment);
+
+  const olBlocks = htmlFragment.split(/<ol[^>]*class=["']B["'][^>]*>/i);
+  const mainDrawHtml = olBlocks.length > 1 ? olBlocks[1] : htmlFragment;
+
+  const mainNumbers = [...mainDrawHtml.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+    .map(m => m[1].trim())
+    .filter(Boolean);
+
+  const promoParts: string[] = [];
+  if (hasPromoSpan && olBlocks.length > 2) {
+    for (let i = 2; i < olBlocks.length; i++) {
+      const promoDigits = [...olBlocks[i].matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+        .map(m => m[1].trim())
+        .filter(Boolean);
+      if (promoDigits.length > 0) {
+        promoParts.push(promoDigits.join(''));
+      }
+    }
+  }
+
+  const promotionalBonus = promoParts.length > 0 ? promoParts.join(' / ') : null;
+  const expectedCount = matchedDef?.numberCount;
+  const finalNumbers = (expectedCount && mainNumbers.length > expectedCount)
+    ? mainNumbers.slice(0, expectedCount)
+    : mainNumbers;
+
+  return {
+    numbers: finalNumbers,
+    promotionalBonus,
+  };
+}
+
+/**
  * Fetch and extract results directly from NLB official website (https://www.nlb.lk/results)
  * Supports live homepage or date-specific archive queries.
  * Handles dynamic cookie handshake ("human=...") automatically.
@@ -440,22 +509,11 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
         const superNumMatch = block.match(/<li[^>]*title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
         const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
 
-        const rawNumberMatches = [...block.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
-          .map(m => m[1].trim());
-
-        let finalNumbers = rawNumberMatches;
-        if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-          if (rawNumberMatches.length === 9) {
-            finalNumbers = [
-              rawNumberMatches.slice(0, 2).join(''),
-              rawNumberMatches.slice(2, 5).join(''),
-              rawNumberMatches.slice(5, 9).join(''),
-            ];
-          } else if (rawNumberMatches.length === 4) {
-            const d4 = rawNumberMatches.join('');
-            finalNumbers = [d4.slice(2), d4.slice(1), d4];
-          }
-        }
+        const { numbers: finalNumbers, promotionalBonus } = parseNlbNumbersAndPromotions(
+          block,
+          matchedDef
+        );
+        const effectiveSuperNumber = superNumber || promotionalBonus;
 
         const logoMatch = block.match(/data-src="([^"]+)"/i);
         const logoUrl = logoMatch ? `https://www.nlb.lk/${logoMatch[1]}` : null;
@@ -473,7 +531,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
           zodiacSymbol: zodiacDetails?.symbol || null,
           zodiacImgUrl: null,
           zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-          superNumber,
+          superNumber: effectiveSuperNumber,
           numbers: finalNumbers,
           logoUrl,
           board: 'NLB',
@@ -546,22 +604,11 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
             const superNumMatch = content.match(/<li title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
             const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
 
-            const rawNumberMatches = [...content.matchAll(/<li title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
-              .map(m => m[1].trim());
-
-            let finalNumbers = rawNumberMatches;
-            if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-              if (rawNumberMatches.length === 9) {
-                finalNumbers = [
-                  rawNumberMatches.slice(0, 2).join(''),
-                  rawNumberMatches.slice(2, 5).join(''),
-                  rawNumberMatches.slice(5, 9).join(''),
-                ];
-              } else if (rawNumberMatches.length === 4) {
-                const d4 = rawNumberMatches.join('');
-                finalNumbers = [d4.slice(2), d4.slice(1), d4];
-              }
-            }
+            const { numbers: finalNumbers, promotionalBonus } = parseNlbNumbersAndPromotions(
+              content,
+              matchedDef
+            );
+            const effectiveSuperNumber = superNumber || promotionalBonus;
 
             return {
               officialName: lot.name,
@@ -576,7 +623,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
               zodiacSymbol: zodiacDetails?.symbol || null,
               zodiacImgUrl: null,
               zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-              superNumber,
+              superNumber: effectiveSuperNumber,
               numbers: finalNumbers,
               logoUrl: null,
               board: 'NLB' as BoardType,
@@ -1267,13 +1314,16 @@ export function compareSheetWithOfficial(
       }
     }
 
-    // 5. Bonus Number check (Shanida Wasana, Super Ball, Lagna Wasana, Dhana Sampatha)
+    // 5. Bonus Number check (Shanida Wasana, Super Ball, Lagna Wasana, Dhana Sampatha, Suba Dawasak)
     if (def.hasBonusNumber && def.id !== 'mega_power' && def.id !== 'kapruka') {
       if (officialItem.superNumber) {
         const normBonus = (b?: string) => (b || '').replace(/[^\d/]/g, '').split('/').map(p => p.trim().replace(/^0+/, '') || '0').filter(Boolean).join('/');
         const cleanSheetBonus = normBonus(sheetItem.bonusNumber);
         const cleanOfficialBonus = normBonus(officialItem.superNumber);
-        if (cleanSheetBonus && cleanOfficialBonus && cleanSheetBonus !== cleanOfficialBonus) {
+        if (!cleanSheetBonus && cleanOfficialBonus) {
+          bonusMatch = false;
+          discrepancies.push(`Official has Promotional / Bonus "${officialItem.superNumber}"`);
+        } else if (cleanSheetBonus && cleanOfficialBonus && cleanSheetBonus !== cleanOfficialBonus) {
           bonusMatch = false;
           discrepancies.push(`Bonus No: Sheet has "${sheetItem.bonusNumber}", Official has "${officialItem.superNumber}"`);
         }

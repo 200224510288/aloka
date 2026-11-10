@@ -504,9 +504,9 @@ export function parseLotteryLine(
   let drawNo = firstToken;
   let rawNumbers = digitTokens.slice(1);
 
-  // Special slash bonus for Dhana Sampatha (when not already in parentheses) e.g. 593 / 784
-  let isDhanaSampathaSlashBonus = false;
-  let dhanaSampathaWinningDigits: string[] = [];
+  // Special slash bonus / promotional draws (when not already in parentheses) e.g. 593 / 784 or 3 7 0 3 / 7 0 3
+  let isSlashBonus = false;
+  let slashWinningDigits: string[] = [];
 
   if (def.id === 'dhana_sampatha' && !bonusNumber && normalized.includes('/')) {
     const slashIdx = normalized.indexOf('/');
@@ -517,12 +517,33 @@ export function parseLotteryLine(
     const afterDigits = afterSlash.match(/\b\d+\b/g) || [];
 
     if (beforeDigits.length >= 4 && afterDigits.length >= 1) {
-      isDhanaSampathaSlashBonus = true;
+      isSlashBonus = true;
       drawNo = beforeDigits[0] || '';
       const afterBonusStr = afterDigits.join('');
       const beforeBonusStr = beforeDigits.slice(-3).join('');
       bonusNumber = `${beforeBonusStr} / ${afterBonusStr}`;
-      dhanaSampathaWinningDigits = beforeDigits.slice(1, -3);
+      slashWinningDigits = beforeDigits.slice(1, -3);
+    }
+  } else if (def.hasBonusNumber && !bonusNumber && normalized.includes('/')) {
+    const slashIdx = normalized.indexOf('/');
+    const beforeSlash = normalized.substring(0, slashIdx);
+    const afterSlash = normalized.substring(slashIdx + 1);
+
+    const beforeDigits = beforeSlash.match(/\b\d+\b/g) || [];
+    const afterDigits = afterSlash.match(/\b\d+\b/g) || [];
+
+    if (beforeDigits.length > def.numberCount && afterDigits.length >= 1) {
+      isSlashBonus = true;
+      const hasDrawInBefore = beforeDigits[0] === drawNo;
+      const digitsExcludingDraw = hasDrawInBefore ? beforeDigits.slice(1) : beforeDigits;
+
+      const mainNums = digitsExcludingDraw.slice(0, def.numberCount);
+      const promo1Digits = digitsExcludingDraw.slice(def.numberCount);
+      const promo1Str = promo1Digits.join('');
+      const promo2Str = afterDigits.join('');
+
+      bonusNumber = promo1Str ? `${promo1Str} / ${promo2Str}` : promo2Str;
+      slashWinningDigits = mainNums;
     }
   }
 
@@ -535,7 +556,7 @@ export function parseLotteryLine(
   }
 
   // Handle bonus numbers: either from parens or candidate bonus for lotteries that require a bonus
-  if (bonusNumber && !isDhanaSampathaSlashBonus) {
+  if (bonusNumber && !isSlashBonus) {
     rawNumbers = rawNumbers.filter(n => n !== bonusNumber);
   } else if (def.hasBonusNumber && rawNumbers.length > 1 && !bonusNumber) {
     const candidateBonus = rawNumbers[rawNumbers.length - 1];
@@ -558,12 +579,12 @@ export function parseLotteryLine(
   }
 
   // Unpack fused numbers (e.g. '15214364' -> ['15', '21', '43', '64'], '8299' -> ['8', '2', '9', '9'])
-  let numbers = isDhanaSampathaSlashBonus
-    ? dhanaSampathaWinningDigits
+  let numbers = isSlashBonus
+    ? slashWinningDigits
     : unpackNumberTokens(rawNumbers, def);
 
   // If bonus number was still in numbers array (in case it wasn't filtered), remove it
-  if (bonusNumber && !isDhanaSampathaSlashBonus) {
+  if (bonusNumber && !isSlashBonus) {
     numbers = numbers.filter(n => n !== bonusNumber);
   }
 

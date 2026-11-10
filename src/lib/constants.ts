@@ -451,12 +451,13 @@ export const STANDARD_LOTTERIES: LotteryDefinition[] = [
     id: 'suba_dawasak',
     nameSi: 'සුබ දවසක්',
     nameEn: 'Suba Dawasak',
-    board: 'DLB',
+    board: 'NLB',
     fieldType: 'zodiac_and_numbers',
     defaultOrder: 15,
     requiresLetter: false,
     requiresZodiac: true,
     numberCount: 3, // 3 numbers: e.g. 10 26 30
+    hasBonusNumber: true, // Promotional numbers when present e.g. (3703 / 703)
     aliases: [
       'සුබ දවසක්', 'සුබදවසක්', 'සුබ දවස', 'සුබදවස', 'බ දවසක්', 'බදවසක්', 'දවසක්', 'iqn ojila', 'iqn', 
       'suba dawasak', 'subadawasak', 'suba'
