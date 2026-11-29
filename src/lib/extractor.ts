@@ -561,8 +561,11 @@ export function parseLotteryLine(
   } else if (def.hasBonusNumber && rawNumbers.length > 1 && !bonusNumber) {
     const candidateBonus = rawNumbers[rawNumbers.length - 1];
     if (candidateBonus && candidateBonus.length >= 4 && candidateBonus.length <= 6) {
-      bonusNumber = candidateBonus;
-      rawNumbers = rawNumbers.slice(0, -1);
+      const remaining = rawNumbers.slice(0, -1);
+      if (unpackNumberTokens(remaining, def).length >= def.numberCount) {
+        bonusNumber = candidateBonus;
+        rawNumbers = remaining;
+      }
     } else {
       // Check for spaced single-digit tokens at tail e.g. ['1', '9', '5', '2', '0']
       let tailCount = 0;
@@ -571,9 +574,12 @@ export function parseLotteryLine(
         else break;
       }
       if (tailCount >= 4 && tailCount <= 6) {
-        const tailTokens = rawNumbers.slice(rawNumbers.length - tailCount);
-        bonusNumber = tailTokens.join('');
-        rawNumbers = rawNumbers.slice(0, rawNumbers.length - tailCount);
+        const remaining = rawNumbers.slice(0, rawNumbers.length - tailCount);
+        if (unpackNumberTokens(remaining, def).length >= def.numberCount) {
+          const tailTokens = rawNumbers.slice(rawNumbers.length - tailCount);
+          bonusNumber = tailTokens.join('');
+          rawNumbers = remaining;
+        }
       }
     }
   }

@@ -202,6 +202,49 @@ export const AiVerificationModal: React.FC<AiVerificationModalProps> = ({
                 {displayedResults.map((item, idx) => {
                   const isVerified = item.status === 'verified';
                   const ext = item.extracted;
+                  const src = item.verifiedInSource;
+
+                  const renderBadges = (vals: {
+                    drawNo?: string;
+                    letter?: string;
+                    zodiac?: string;
+                    numbers?: string[];
+                    bonusNumber?: string;
+                    isNoDraw?: boolean;
+                  }) => (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                        Draw: <strong>{vals.drawNo || '—'}</strong>
+                      </span>
+                      {vals.letter && (
+                        <span className="font-mono bg-blue-100 text-blue-900 font-bold px-1.5 py-0.5 rounded border border-blue-200">
+                          {vals.letter}
+                        </span>
+                      )}
+                      {vals.zodiac && (
+                        <span className="bg-purple-100 text-purple-900 font-bold px-1.5 py-0.5 rounded border border-purple-200">
+                          {vals.zodiac}
+                        </span>
+                      )}
+                      {vals.numbers && vals.numbers.length > 0 ? (
+                        <span className="font-mono bg-white px-2 py-0.5 rounded border border-slate-200 font-bold text-slate-900">
+                          {vals.numbers.join('  ')}
+                        </span>
+                      ) : !vals.isNoDraw ? (
+                        <span className="font-mono text-slate-400 italic">No numbers</span>
+                      ) : null}
+                      {vals.bonusNumber && (
+                        <span className="font-mono bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded border border-amber-300">
+                          [{vals.bonusNumber}]
+                        </span>
+                      )}
+                      {vals.isNoDraw && (
+                        <span className="bg-slate-200 text-slate-700 font-bold px-1.5 py-0.5 rounded">
+                          No Draw
+                        </span>
+                      )}
+                    </div>
+                  );
 
                   return (
                     <div 
@@ -269,43 +312,28 @@ export const AiVerificationModal: React.FC<AiVerificationModalProps> = ({
                       </div>
 
                       {/* Source Comparison Strip */}
-                      {ext && (
-                        <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs">
-                          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
-                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5 flex items-center gap-1">
+                      {(ext || src) && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3 pt-2.5 border-t border-slate-100 text-xs">
+                          {ext && (
+                            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                                Sheet Values (Current)
+                              </div>
+                              {renderBadges(ext)}
+                            </div>
+                          )}
+                          <div className={`p-2.5 rounded-lg border ${
+                            isVerified ? 'bg-slate-50 border-slate-200/80' : 'bg-purple-50/50 border-purple-200'
+                          }`}>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-700 mb-1.5 flex items-center gap-1">
                               <FileText className="w-3 h-3 text-purple-600" />
-                              <span>Detected in Source Document:</span>
+                              <span>Detected in Source Document</span>
                             </div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                                Draw: <strong>{ext.drawNo || '—'}</strong>
-                              </span>
-                              {ext.letter && (
-                                <span className="font-mono bg-blue-100 text-blue-900 font-bold px-1.5 py-0.5 rounded border border-blue-200">
-                                  {ext.letter}
-                                </span>
-                              )}
-                              {ext.zodiac && (
-                                <span className="bg-purple-100 text-purple-900 font-bold px-1.5 py-0.5 rounded border border-purple-200">
-                                  {ext.zodiac}
-                                </span>
-                              )}
-                              {ext.numbers && ext.numbers.length > 0 && (
-                                <span className="font-mono bg-white px-2 py-0.5 rounded border border-slate-200 font-bold text-slate-900">
-                                  {ext.numbers.join('  ')}
-                                </span>
-                              )}
-                              {ext.bonusNumber && (
-                                <span className="font-mono bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded border border-amber-300">
-                                  [{ext.bonusNumber}]
-                                </span>
-                              )}
-                              {ext.isNoDraw && (
-                                <span className="bg-slate-200 text-slate-700 font-bold px-1.5 py-0.5 rounded">
-                                  No Draw
-                                </span>
-                              )}
-                            </div>
+                            {src ? (
+                              renderBadges(src)
+                            ) : (
+                              <span className="text-slate-400 italic">Not detected in source document</span>
+                            )}
                           </div>
                         </div>
                       )}
