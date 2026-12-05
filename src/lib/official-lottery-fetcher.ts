@@ -19,6 +19,7 @@ export interface OfficialFetchedLottery {
   zodiacImgUrl?: string | null;
   zodiacIconPath?: string | null;
   superNumber: string | null;
+  promotions?: { label: string; number: string }[];
   numbers: string[];
   logoUrl: string | null;
   board: BoardType;
@@ -335,10 +336,45 @@ export function parseToIsoDate(rawDateStr?: string | null): string | null {
 }
 
 /**
+ * Translates NLB special/promotional draw labels into concise Sinhala labels for the result sheet.
+ */
+function formatPromotionLabelSi(rawLabel: string): string {
+  const clean = rawLabel.replace(/<[^>]+>/g, '').trim();
+  const lower = clean.toLowerCase();
+
+  if (!clean) return 'විශේෂ';
+  if (/motor\s*cycle|motorcycle|bike/i.test(lower)) return 'යතුරු පැදි';
+  if (/three\s*wheel/i.test(lower)) return 'ත්‍රිරෝද රථය';
+  if (/\bcar\b/i.test(lower)) return 'මෝටර් කාරය';
+  if (/\bvan\b/i.test(lower)) return 'වෑන් රථය';
+  if (/\bhouse\b|\bhome\b/i.test(lower)) return 'නිවාස';
+  if (/\bgold\b|\bsovereign\b/i.test(lower)) return 'රන්';
+  if (/lak?c?k?shapathi/i.test(lower)) return 'රු. 100,000';
+
+  const amountMatch = clean.match(/([\d,]+)\s*\/=/);
+  if (amountMatch) {
+    return `රු. ${amountMatch[1]}`;
+  }
+
+  const promoNumMatch = clean.match(/promotional\s*(?:no\.?)?\s*(\d+)/i);
+  if (promoNumMatch) {
+    return `විශේෂ ${promoNumMatch[1]}`;
+  }
+
+  const stripped = clean
+    .replace(/\blucke?y\s*number\b/gi, '')
+    .replace(/\bspecial\s*(?:draw|number)?\b/gi, '')
+    .replace(/\bpromotional\b/gi, '')
+    .trim();
+
+  return stripped || clean;
+}
+
+/**
  * Extracts main winning numbers and promotional/special draw numbers from NLB HTML containers.
  * The primary winning numbers are strictly inside the first <ol class="B">.
- * Additional promotional/special draws (e.g. Promotional No. 1, Promotional No. 2) appear in
- * subsequent <ol class="B"> blocks and are captured as a combined slash bonus (e.g. "3703 / 703").
+ * Additional promotional/special/lucky-number draws appear in subsequent <ol class="B"> blocks
+ * and are captured as both structured `promotions` and a combined slash bonus (e.g. "3703 / 703" or "1891846 / 211891 / 478861 / 29696").
  */
 function parseNlbNumbersAndPromotions(
   htmlFragment: string,
@@ -346,10 +382,45 @@ function parseNlbNumbersAndPromotions(
 ): {
   numbers: string[];
   promotionalBonus: string | null;
+  promotions?: { label: string; number: string }[];
 } {
-  // If it's a tiered lottery (e.g. Ada Sampatha: 2-digit, 3-digit, 4-digit in separate <ol class="B">)
+  const olBlocks = htmlFragment.split(/<ol[^>]*class=["']B["'][^>]*>/i);
+
+  // Helper to extract promotional/special draws starting from olBlocks[startIdx]
+  const extractPromosFromOl = (startIdx: number) => {
+    const promoParts: string[] = [];
+    const promotions: { label: string; number: string }[] = [];
+    if (olBlocks.length > startIdx) {
+      for (let i = startIdx; i < olBlocks.length; i++) {
+        const promoDigits = [...olBlocks[i].matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+          .map(m => m[1].trim())
+          .filter(Boolean);
+        if (promoDigits.length > 0) {
+          const promoNum = promoDigits.join('');
+          promoParts.push(promoNum);
+
+          const prevChunk = olBlocks[i - 1] || '';
+          const spanMatches = [...prevChunk.matchAll(/<span[^>]*>([\s\S]*?)<\/span>/gi)];
+          const rawLabel = spanMatches.length > 0
+            ? spanMatches[spanMatches.length - 1][1].replace(/<[^>]+>/g, '').trim()
+            : `Special Draw ${i - startIdx + 1}`;
+          promotions.push({
+            label: formatPromotionLabelSi(rawLabel || `Special Draw ${i - startIdx + 1}`),
+            number: promoNum,
+          });
+        }
+      }
+    }
+    return {
+      promotionalBonus: promoParts.length > 0 ? promoParts.join(' / ') : null,
+      promotions: promotions.length > 0 ? promotions : undefined,
+    };
+  };
+
+  // If it's a tiered lottery (e.g. Ada Sampatha: 2-digit, 3-digit, 4-digit in first 3 <ol class="B">)
   if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-    const rawDigits = [...htmlFragment.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+    const tieredHtml = olBlocks.length > 1 ? olBlocks.slice(1, 4).join('') : htmlFragment;
+    const rawDigits = [...tieredHtml.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
       .map(m => m[1].trim())
       .filter(Boolean);
     let finalNumbers = rawDigits;
@@ -363,35 +434,21 @@ function parseNlbNumbersAndPromotions(
       const d4 = rawDigits.join('');
       finalNumbers = [d4.slice(2), d4.slice(1), d4];
     }
+    const extraPromos = olBlocks.length > 4 ? extractPromosFromOl(4) : { promotionalBonus: null, promotions: undefined };
     return {
       numbers: finalNumbers,
-      promotionalBonus: null,
+      promotionalBonus: extraPromos.promotionalBonus,
+      promotions: extraPromos.promotions,
     };
   }
 
-  // Check if promotional draws exist by looking for "Promotional" or "Special" markers
-  const hasPromoSpan = /<span[^>]*>[\s\S]*?(?:Promotional|Special)[\s\S]*?<\/span>/i.test(htmlFragment);
-
-  const olBlocks = htmlFragment.split(/<ol[^>]*class=["']B["'][^>]*>/i);
   const mainDrawHtml = olBlocks.length > 1 ? olBlocks[1] : htmlFragment;
 
   const mainNumbers = [...mainDrawHtml.matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
     .map(m => m[1].trim())
     .filter(Boolean);
 
-  const promoParts: string[] = [];
-  if (hasPromoSpan && olBlocks.length > 2) {
-    for (let i = 2; i < olBlocks.length; i++) {
-      const promoDigits = [...olBlocks[i].matchAll(/<li[^>]*title="Number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
-        .map(m => m[1].trim())
-        .filter(Boolean);
-      if (promoDigits.length > 0) {
-        promoParts.push(promoDigits.join(''));
-      }
-    }
-  }
-
-  const promotionalBonus = promoParts.length > 0 ? promoParts.join(' / ') : null;
+  const { promotionalBonus, promotions } = extractPromosFromOl(2);
   const expectedCount = matchedDef?.numberCount;
   const finalNumbers = (expectedCount && mainNumbers.length > expectedCount)
     ? mainNumbers.slice(0, expectedCount)
@@ -400,7 +457,38 @@ function parseNlbNumbersAndPromotions(
   return {
     numbers: finalNumbers,
     promotionalBonus,
+    promotions,
   };
+}
+
+/**
+ * Finds the special-draw bonus image URL in a DLB HTML block.
+ * Matches both legacy `SPECIAL_DRAW` filenames and newer `_sf_special_` / `_sb_special_` / `_special_` filenames,
+ * and falls back to the image inside the Bootstrap special modal triggered by `symbol_special.png`.
+ */
+function extractDlbSpecialImgUrl(htmlFragment: string): string | null {
+  const toAbs = (src: string) => (src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`);
+  const imgMatches = [...htmlFragment.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
+  for (const m of imgMatches) {
+    const src = m[1];
+    if (/symbol_special/i.test(src)) continue;
+    if (/SPECIAL_DRAW|_special_/i.test(src)) {
+      return toAbs(src);
+    }
+  }
+
+  // Fallback: if DLB renders the `symbol_special.png` modal trigger, inspect the modal body image
+  const symIdx = htmlFragment.search(/symbol_special/i);
+  if (symIdx !== -1) {
+    const afterSym = htmlFragment.slice(symIdx);
+    const modalImgs = [...afterSym.matchAll(/<img[^>]+src=["']([^"']*front_img[^"']+)["']/gi)];
+    for (const m of modalImgs) {
+      const src = m[1];
+      if (/symbol_special|more\.png/i.test(src)) continue;
+      return toAbs(src);
+    }
+  }
+  return null;
 }
 
 /**
@@ -509,7 +597,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
         const superNumMatch = block.match(/<li[^>]*title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
         const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
 
-        const { numbers: finalNumbers, promotionalBonus } = parseNlbNumbersAndPromotions(
+        const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
           block,
           matchedDef
         );
@@ -532,6 +620,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
           zodiacImgUrl: null,
           zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
           superNumber: effectiveSuperNumber,
+          promotions,
           numbers: finalNumbers,
           logoUrl,
           board: 'NLB',
@@ -604,7 +693,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
             const superNumMatch = content.match(/<li title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
             const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
 
-            const { numbers: finalNumbers, promotionalBonus } = parseNlbNumbersAndPromotions(
+            const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
               content,
               matchedDef
             );
@@ -624,6 +713,7 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
               zodiacImgUrl: null,
               zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
               superNumber: effectiveSuperNumber,
+              promotions,
               numbers: finalNumbers,
               logoUrl: null,
               board: 'NLB' as BoardType,
@@ -774,12 +864,7 @@ export async function fetchDlbOfficialResults(targetDate?: string): Promise<Offi
         let regularNumbers = [...numbers];
 
         // Track special promotional draw image without blocking synchronous HTML parse
-        let rawSpecialImgUrl: string | null = null;
-        const specialImgMatch = currPart.match(/<img[^>]+src=["']([^"']*SPECIAL_DRAW[^"']*)["']/i);
-        if (specialImgMatch && matchedDef?.id) {
-          const rawSrc = specialImgMatch[1];
-          rawSpecialImgUrl = rawSrc.startsWith('http') ? rawSrc : `https://www.dlb.lk/${rawSrc.replace(/^\//, '')}`;
-        }
+        const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(currPart) : null;
 
         if (officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
           superNumber = regularNumbers[2];
@@ -925,12 +1010,7 @@ export async function fetchDlbOfficialResults(targetDate?: string): Promise<Offi
               let superNumber: string | null = null;
               let regularNumbers = [...numbers];
 
-              let rawSpecialImgUrl: string | null = null;
-              const specialImgMatch = r.match(/<img[^>]+src=["']([^"']*SPECIAL_DRAW[^"']*)["']/i);
-              if (specialImgMatch && matchedDef?.id) {
-                const rawSrc = specialImgMatch[1];
-                rawSpecialImgUrl = rawSrc.startsWith('http') ? rawSrc : `https://www.dlb.lk/${rawSrc.replace(/^\//, '')}`;
-              }
+              const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(r) : null;
 
               if (lot.officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
                 superNumber = regularNumbers[2];
@@ -1115,6 +1195,9 @@ export function convertOfficialToSheetRows(fetchedLotteries: OfficialFetchedLott
       findMatchingLottery(item.officialName, item.board);
 
     if (matchedDef) {
+      const isBoxedSuper = matchedDef.id === 'mega_power' || matchedDef.id === 'kapruka' || matchedDef.id === 'vasi';
+      const promoBonus = item.promotions?.map(p => p.number).join(' / ') || undefined;
+      const officialBonus = isBoxedSuper ? promoBonus : (item.superNumber || promoBonus || undefined);
       return secureFormatLotteryItem({
         lotteryId: matchedDef.id,
         drawNo: item.drawNo,
@@ -1122,7 +1205,8 @@ export function convertOfficialToSheetRows(fetchedLotteries: OfficialFetchedLott
         zodiac: item.zodiacSi || item.zodiacEn || undefined,
         numbers: item.numbers,
         superNumber: item.superNumber || undefined,
-        bonusNumber: matchedDef.hasBonusNumber ? (item.superNumber || undefined) : undefined,
+        bonusNumber: (matchedDef.hasBonusNumber || !!officialBonus) ? officialBonus : undefined,
+        promotions: item.promotions,
         isNoDraw: false,
         isCheckedAgainstSource: true,
         officialVerified: true,
@@ -1314,18 +1398,22 @@ export function compareSheetWithOfficial(
       }
     }
 
-    // 5. Bonus Number check (Shanida Wasana, Super Ball, Lagna Wasana, Dhana Sampatha, Suba Dawasak)
-    if (def.hasBonusNumber && def.id !== 'mega_power' && def.id !== 'kapruka') {
-      if (officialItem.superNumber) {
+    // 5. Bonus / Promotional Number check (applies whenever def.hasBonusNumber OR official portal provides promotional/bonus numbers)
+    const isBoxedSuper = def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi';
+    const promoBonusStr = officialItem.promotions?.map(p => p.number).join(' / ') || undefined;
+    const officialExtraBonus = isBoxedSuper ? promoBonusStr : (officialItem.superNumber || promoBonusStr);
+
+    if ((def.hasBonusNumber && !isBoxedSuper) || officialExtraBonus) {
+      if (officialExtraBonus) {
         const normBonus = (b?: string) => (b || '').replace(/[^\d/]/g, '').split('/').map(p => p.trim().replace(/^0+/, '') || '0').filter(Boolean).join('/');
         const cleanSheetBonus = normBonus(sheetItem.bonusNumber);
-        const cleanOfficialBonus = normBonus(officialItem.superNumber);
+        const cleanOfficialBonus = normBonus(officialExtraBonus);
         if (!cleanSheetBonus && cleanOfficialBonus) {
           bonusMatch = false;
-          discrepancies.push(`Official has Promotional / Bonus "${officialItem.superNumber}"`);
+          discrepancies.push(`Official has Promotional / Bonus "${officialExtraBonus}"`);
         } else if (cleanSheetBonus && cleanOfficialBonus && cleanSheetBonus !== cleanOfficialBonus) {
           bonusMatch = false;
-          discrepancies.push(`Bonus No: Sheet has "${sheetItem.bonusNumber}", Official has "${officialItem.superNumber}"`);
+          discrepancies.push(`Bonus No: Sheet has "${sheetItem.bonusNumber}", Official has "${officialExtraBonus}"`);
         }
       }
     }
@@ -1341,6 +1429,7 @@ export function compareSheetWithOfficial(
     // Prepare suggested fix from official government result with strict security formatting
     let suggestedFix: Partial<LotteryResultItem> | undefined;
     if (!isMatch) {
+      const resolvedBonus = officialExtraBonus || (def.hasBonusNumber && !isBoxedSuper ? sheetItem.bonusNumber : undefined);
       suggestedFix = secureFormatLotteryItem({
         lotteryId: def.id,
         drawNo: officialItem.drawNo || sheetItem.drawNo,
@@ -1348,7 +1437,8 @@ export function compareSheetWithOfficial(
         zodiac: officialItem.zodiacSi || officialItem.zodiacEn || sheetItem.zodiac,
         numbers: officialNums,
         superNumber: officialItem.superNumber || undefined,
-        bonusNumber: def.hasBonusNumber ? (officialItem.superNumber || sheetItem.bonusNumber) : undefined,
+        bonusNumber: resolvedBonus,
+        promotions: officialItem.promotions || sheetItem.promotions,
         isNoDraw: false,
         isCheckedAgainstSource: true,
         officialVerified: true,

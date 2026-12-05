@@ -45,7 +45,7 @@ import {
 } from 'lucide-react';
 import SaveDesignModal from './SaveDesignModal';
 import ExportImageModal from './ExportImageModal';
-import { calculateRowSpacing, getAllRowsSpacing } from '@/lib/row-spacing';
+import { calculateRowSpacing, getAllRowsSpacing, getPromoSubGridItems, computeDynamicRowHeights } from '@/lib/row-spacing';
 
 interface SheetPreviewProps {
   sheet: DailySheet;
@@ -614,6 +614,7 @@ export const SheetPreview: React.FC<SheetPreviewProps> = ({
 
   // Renders one single copy of the sheet
   const renderSingleCopy = () => {
+    const dynamicRowHeights = computeDynamicRowHeights(sheet.lotteries, STANDARD_LOTTERIES, rowHeightMm);
     return (
       <div
         style={{
@@ -777,9 +778,16 @@ export const SheetPreview: React.FC<SheetPreviewProps> = ({
                     });
                   }
 
-                  // Bonus number in parentheses e.g. (49113), (61027), (14525), (862 / 139) - STRICTLY only for lotteries that define hasBonusNumber!
-                  if (def.hasBonusNumber && item.bonusNumber && item.bonusNumber.trim() !== '') {
-                    const bonusFontSize = Math.max(10, resultFontSizePt - 4.5);
+                  const promoSubGrid = getPromoSubGridItems(item, def);
+                  const canShowBonus = def.hasBonusNumber || !!item.officialVerified || (Array.isArray(item.promotions) && item.promotions.length > 0);
+
+                  // Bonus number in parentheses e.g. (49113), (61027), (14525), (862 / 139)
+                  if (!promoSubGrid && canShowBonus && item.bonusNumber && item.bonusNumber.trim() !== '') {
+                    const bonusText = item.bonusNumber.trim();
+                    const isMultiBonus = bonusText.length > 16;
+                    const bonusFontSize = isMultiBonus
+                      ? Math.max(8, resultFontSizePt - 9)
+                      : Math.max(10, resultFontSizePt - 4.5);
                     parts.push(
                       <span
                         key="bonus"
@@ -788,21 +796,21 @@ export const SheetPreview: React.FC<SheetPreviewProps> = ({
                           fontFamily: resultFontFamily,
                           fontWeight: resultFontWeight,
                         }}
-                        className="text-black ml-1 leading-none shrink-0"
+                        className={`text-black ml-1 ${isMultiBonus ? 'whitespace-normal leading-[1.05] shrink' : 'leading-none shrink-0'}`}
                       >
-                        ({item.bonusNumber.trim()})
+                        ({bonusText})
                       </span>
                     );
                   }
 
-                  resultCell = (
+                  const mainRowLine = (
                     <div
-                      className={`flex items-center h-full overflow-hidden whitespace-nowrap w-full ${showRowTick && rowTickPosition === 'right' ? 'justify-between' : ''
+                      className={`flex items-center ${promoSubGrid ? '' : 'h-full'} overflow-hidden whitespace-nowrap w-full ${showRowTick && rowTickPosition === 'right' ? 'justify-between' : ''
                         }`}
                     >
                       <div
                         style={{ gap: `${rowGapMm}mm` }}
-                        className="flex items-center h-full overflow-hidden whitespace-nowrap"
+                        className="flex items-center overflow-hidden whitespace-nowrap"
                         title={
                           rowSpacing.isClamped
                             ? `🛡️ Safe border guard active: Clamped to ${rowGapMm}mm to prevent border overlap`
@@ -829,14 +837,48 @@ export const SheetPreview: React.FC<SheetPreviewProps> = ({
                       )}
                     </div>
                   );
+
+                  if (promoSubGrid && promoSubGrid.length > 0) {
+                    resultCell = (
+                      <div className="flex flex-col justify-center h-full py-[0.5mm] w-full">
+                        {mainRowLine}
+                        <div className="grid grid-cols-2 gap-x-[2mm] gap-y-[0.7mm] mt-[0.6mm] pr-[0.5mm]">
+                          {promoSubGrid.map((promo, pIdx) => (
+                            <div
+                              key={pIdx}
+                              className="flex items-stretch border-[0.75px] border-[#2b4c7e] rounded-[1.5mm] overflow-hidden h-[3.8mm] bg-white"
+                            >
+                              {promo.label && (
+                                <span
+                                  style={{ fontFamily: lotteryNameFontFamily }}
+                                  className="flex-1 px-[1mm] text-[6.5pt] font-bold text-black flex items-center justify-center border-r-[0.6px] border-[#2b4c7e] whitespace-nowrap overflow-hidden leading-none tracking-tight"
+                                >
+                                  {promo.label}
+                                </span>
+                              )}
+                              <span
+                                style={{ fontFamily: resultFontFamily }}
+                                className={`${promo.label ? 'min-w-[14.5mm]' : 'flex-1'} px-[1.2mm] text-[8.2pt] font-bold text-black flex items-center justify-center whitespace-nowrap leading-none tracking-[0.3px]`}
+                              >
+                                {promo.number}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  } else {
+                    resultCell = mainRowLine;
+                  }
                 }
 
                 const isLastRow = rIdx === STANDARD_LOTTERIES.length - 1;
+                const effectiveRowHeightMm = dynamicRowHeights[def.id] ?? rowHeightMm;
 
                 return (
                   <tr
                     key={def.id}
-                    style={{ height: `${rowHeightMm}mm` }}
+                    style={{ height: `${effectiveRowHeightMm}mm` }}
                     className={`${!isLastRow ? 'border-b border-[#2b4c7e]' : ''}`}
                   >
                     <td

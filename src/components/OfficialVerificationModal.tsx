@@ -346,7 +346,7 @@ export const OfficialVerificationModal: React.FC<OfficialVerificationModalProps>
                                 {sheetVals.numbers.join('  ')}
                               </span>
                             )}
-                            {def?.hasBonusNumber && sheetVals?.bonusNumber && (
+                            {sheetVals?.bonusNumber && (
                               <span className="font-mono bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded border border-amber-300">
                                 ({sheetVals.bonusNumber})
                               </span>

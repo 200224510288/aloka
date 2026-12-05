@@ -212,7 +212,7 @@ function EditorContent() {
         return false;
       }
     }
-    if (def.hasBonusNumber && (!item.bonusNumber || item.bonusNumber.trim().length === 0)) return false;
+    if (def.hasBonusNumber && !def.hasOptionalBonus && (!item.bonusNumber || item.bonusNumber.trim().length === 0)) return false;
     return true;
   }, []);
 

@@ -60,11 +60,14 @@ export function estimateItemWidthMm(
     }
 
     case 'bonus': {
-      // Parenthesized bonus number e.g. (53613) or (131 / 673)
-      // bonusFontSize = Math.max(10, resultFontSizePt - 4.5) + ml-1 (1.0mm)
-      const bonusFontSizePt = Math.max(10, resultFontSizePt - 4.5);
+      // Parenthesized bonus number e.g. (53613) or (131 / 673) or multi-promo wrapped
+      const isMultiBonus = !!text && text.length > 16;
+      const bonusFontSizePt = isMultiBonus
+        ? Math.max(8, resultFontSizePt - 9)
+        : Math.max(10, resultFontSizePt - 4.5);
       const charLen = text ? text.length + 2 : 7;
-      return 1.0 + (charLen * bonusFontSizePt * 0.19);
+      const effectiveLineChars = isMultiBonus ? Math.ceil(charLen / 2) : charLen;
+      return 1.0 + (effectiveLineChars * bonusFontSizePt * 0.19);
     }
 
     case 'tiered': {
@@ -174,8 +177,10 @@ export function computeRowMetrics(
     });
   }
 
-  // 5. Bonus number in parentheses - STRICTLY only for lotteries that define hasBonusNumber!
-  if (def.hasBonusNumber && item.bonusNumber && item.bonusNumber.trim() !== '') {
+  // 5. Bonus number in parentheses - shown if def.hasBonusNumber OR official/promotional bonus is present
+  // Skip when rendered in the expanded 2-column sub-grid below the main numbers.
+  const canShowBonus = def.hasBonusNumber || !!item.officialVerified || (Array.isArray(item.promotions) && item.promotions.length > 0);
+  if (canShowBonus && item.bonusNumber && item.bonusNumber.trim() !== '' && !getPromoSubGridItems(item, def)) {
     items.push({
       type: 'bonus',
       text: item.bonusNumber.trim(),
@@ -290,4 +295,77 @@ export function getAllRowsSpacing(
     expandedCount: expandedRows.length,
     expandedRows
   };
+}
+
+/**
+ * Returns structured promotion pill items when a lottery row should render an expanded
+ * 2-column sub-grid below the main draw (e.g. Mahajana Sampatha special draws or 3+ promos).
+ * Standard 1-2 part bonuses (Shanida, Super Ball, Suba Dawasak) return null and stay inline.
+ */
+export function getPromoSubGridItems(
+  item: LotteryResultItem | undefined,
+  def: LotteryDefinition
+): { label: string; number: string }[] | null {
+  if (!item || item.isNoDraw) return null;
+  const canShowBonus = def.hasBonusNumber || !!item.officialVerified || (Array.isArray(item.promotions) && item.promotions.length > 0);
+  if (!canShowBonus) return null;
+
+  const promos = Array.isArray(item.promotions)
+    ? item.promotions.filter(p => p && String(p.number || '').trim().length > 0)
+    : [];
+
+  if (promos.length >= 3 || (def.id === 'mahajana_sampatha' && promos.length >= 1)) {
+    return promos.map(p => ({ label: String(p.label || '').trim(), number: String(p.number).trim() }));
+  }
+
+  const rawBonus = (item.bonusNumber || '').trim();
+  if (rawBonus.includes('/')) {
+    const parts = rawBonus.split('/').map(p => p.trim()).filter(Boolean);
+    if (parts.length >= 3 || (def.id === 'mahajana_sampatha' && parts.length >= 1 && rawBonus.length > 12)) {
+      return parts.map((num, idx) => ({
+        label: promos[idx]?.label || '',
+        number: num,
+      }));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Computes per-row heights in mm so rows with multi-promotion pill grids expand vertically
+ * while distributing the extra height smoothly across remaining rows to preserve total page fit.
+ */
+export function computeDynamicRowHeights(
+  lotteries: LotteryResultItem[],
+  lotteriesDef: LotteryDefinition[],
+  baseRowHeightMm: number
+): Record<string, number> {
+  const heights: Record<string, number> = {};
+  let totalExtraMm = 0;
+  let regularCount = 0;
+
+  lotteriesDef.forEach(def => {
+    const item = lotteries.find(l => l.lotteryId === def.id);
+    const promoItems = getPromoSubGridItems(item, def);
+    if (promoItems && promoItems.length > 0) {
+      const subRows = Math.ceil(promoItems.length / 2);
+      const neededHeight = Math.max(baseRowHeightMm, 5.4 + subRows * 4.4 + 1.0);
+      heights[def.id] = Math.round(neededHeight * 100) / 100;
+      totalExtraMm += Math.max(0, neededHeight - baseRowHeightMm);
+    } else {
+      regularCount++;
+    }
+  });
+
+  const deductionPerRegular = regularCount > 0 ? totalExtraMm / regularCount : 0;
+  const adjustedRegularHeight = Math.max(7.8, Math.round((baseRowHeightMm - deductionPerRegular) * 100) / 100);
+
+  lotteriesDef.forEach(def => {
+    if (heights[def.id] === undefined) {
+      heights[def.id] = adjustedRegularHeight;
+    }
+  });
+
+  return heights;
 }

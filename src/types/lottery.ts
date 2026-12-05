@@ -23,6 +23,7 @@ export interface LotteryDefinition {
   requiresZodiac: boolean;
   numberCount: number; // e.g. 4 numbers, or 6 digits, or 3 numbers
   hasBonusNumber?: boolean; // e.g. (86597)
+  hasOptionalBonus?: boolean; // true when bonus/promotional numbers only appear on special draws
   hasBoxedNumber?: boolean;
   boxedNumberIndex?: number; // 0-based index or special
   isTieredDigits?: boolean; // 2-digit / 3-digit / 4-digit / Letter
@@ -36,6 +37,7 @@ export interface LotteryResultItem {
   zodiac?: string; // Sinhala zodiac e.g. 'කන්‍යා', 'කටක', 'මේෂ'
   numbers: string[]; // Strings preserving leading zeros e.g. ['05', '47', '50', '55']
   bonusNumber?: string; // e.g. '86597'
+  promotions?: { label: string; number: string }[]; // Labeled promotional/special draws e.g. [{ label: 'මෝටර් කාරය', number: '1891846' }]
   boxedIndex?: number; // which number or special position is boxed
   isNoDraw: boolean; // marked as no draw
   noDrawReason?: string; // e.g. 'Holiday', 'No Monday Draw'

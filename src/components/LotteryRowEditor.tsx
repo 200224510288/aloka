@@ -334,8 +334,8 @@ export const LotteryRowEditor: React.FC<LotteryRowEditorProps> = ({
                 </div>
               )}
 
-              {/* Bonus Number if applicable */}
-              {definition.hasBonusNumber && (
+              {/* Bonus Number if applicable or present from official special draw */}
+              {(definition.hasBonusNumber || !!item.bonusNumber || (item.promotions && item.promotions.length > 0)) && (
                 <div className="flex items-center gap-1 shrink-0 ml-2">
                   <span className="text-lg font-bold text-purple-600">(</span>
                   <input
@@ -343,13 +343,46 @@ export const LotteryRowEditor: React.FC<LotteryRowEditorProps> = ({
                     value={item.bonusNumber || ''}
                     onChange={(e) => updateField({ bonusNumber: e.target.value })}
                     placeholder="Bonus"
-                    className="w-24 h-10 px-2 text-base font-mono font-black text-center border-2 border-purple-400 rounded-lg bg-purple-50 text-purple-950 focus:border-purple-600 outline-none shadow-2xs transition"
+                    className={`${
+                      (item.bonusNumber || '').length > 14 ? 'w-56 text-xs' : 'w-24 text-base'
+                    } h-10 px-2 font-mono font-black text-center border-2 border-purple-400 rounded-lg bg-purple-50 text-purple-950 focus:border-purple-600 outline-none shadow-2xs transition`}
                   />
                   <span className="text-lg font-bold text-purple-600">)</span>
                 </div>
               )}
             </div>
 
+          </div>
+        )}
+
+        {/* Labeled Promotional / Special Draws Editor when present */}
+        {!item.isNoDraw && item.promotions && item.promotions.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {item.promotions.map((promo, pIdx) => (
+              <div key={pIdx} className="flex items-center gap-1.5 bg-purple-50/70 border border-purple-200 rounded-lg px-2 py-1">
+                <input
+                  type="text"
+                  value={promo.label}
+                  onChange={(e) => {
+                    const updated = item.promotions!.map((p, i) => i === pIdx ? { ...p, label: e.target.value } : p);
+                    updateField({ promotions: updated });
+                  }}
+                  placeholder="Label"
+                  className="flex-1 min-w-0 text-xs font-semibold text-slate-800 bg-white border border-purple-200 rounded px-1.5 py-0.5 focus:border-purple-500 outline-none"
+                />
+                <input
+                  type="text"
+                  value={promo.number}
+                  onChange={(e) => {
+                    const updated = item.promotions!.map((p, i) => i === pIdx ? { ...p, number: e.target.value } : p);
+                    const combined = updated.map(p => p.number.trim()).filter(Boolean).join(' / ');
+                    updateField({ promotions: updated, bonusNumber: combined });
+                  }}
+                  placeholder="Number"
+                  className="w-24 text-xs font-mono font-bold text-center text-purple-950 bg-white border border-purple-300 rounded px-1.5 py-0.5 focus:border-purple-500 outline-none"
+                />
+              </div>
+            ))}
           </div>
         )}
 

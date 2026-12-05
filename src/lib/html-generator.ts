@@ -1,7 +1,7 @@
 import { DailySheet, PreviewStyleOptions } from '@/types/lottery';
 import { STANDARD_LOTTERIES, DEFAULT_STYLE_OPTIONS } from './constants';
 import { ZODIAC_IMAGE_MAP } from './zodiac-icons';
-import { calculateRowSpacing } from './row-spacing';
+import { calculateRowSpacing, getPromoSubGridItems, computeDynamicRowHeights } from './row-spacing';
 
 /**
  * Escapes HTML characters safely for print injection
@@ -48,6 +48,8 @@ export function validateSheetForPrint(sheet: DailySheet): { isValid: boolean; er
 export function renderSingleSheet(sheet: DailySheet, isHighDensity = false, options: PreviewStyleOptions = {}): string {
   const showRowTick = options.showRowTick ?? DEFAULT_STYLE_OPTIONS.showRowTick;
   const rowTickPosition = options.rowTickPosition ?? DEFAULT_STYLE_OPTIONS.rowTickPosition;
+  const baseRowHeightMm = options.rowHeightMm ?? DEFAULT_STYLE_OPTIONS.rowHeightMm;
+  const dynamicRowHeights = computeDynamicRowHeights(sheet.lotteries, STANDARD_LOTTERIES, baseRowHeightMm);
 
   const rowsHtml = STANDARD_LOTTERIES.map((def) => {
     const item = sheet.lotteries.find(l => l.lotteryId === def.id) || {
@@ -111,31 +113,60 @@ export function renderSingleSheet(sheet: DailySheet, isHighDensity = false, opti
         parts.push(...numSpans);
       }
 
-      // Bonus number in parentheses e.g. (49113) or (862 / 139) - STRICTLY only for lotteries that define hasBonusNumber!
-      if (def.hasBonusNumber && item.bonusNumber && item.bonusNumber.trim() !== '') {
-        parts.push(`<span class="bonus-number">(${escapeHtml(item.bonusNumber.trim())})</span>`);
+      const promoSubGrid = getPromoSubGridItems(item, def);
+      const canShowBonus = def.hasBonusNumber || !!item.officialVerified || (Array.isArray(item.promotions) && item.promotions.length > 0);
+
+      // Bonus number in parentheses e.g. (49113) or (862 / 139)
+      if (!promoSubGrid && canShowBonus && item.bonusNumber && item.bonusNumber.trim() !== '') {
+        const bonusText = item.bonusNumber.trim();
+        const cls = bonusText.length > 16 ? 'bonus-number bonus-number-multi' : 'bonus-number';
+        parts.push(`<span class="${cls}">(${escapeHtml(bonusText)})</span>`);
       }
 
+      const mainLineClass = promoSubGrid ? 'result-content result-content-compact' : 'result-content';
+      const wrapperClass = promoSubGrid ? 'result-numbers-wrapper result-numbers-wrapper-compact' : 'result-numbers-wrapper';
+
+      let mainRowHtml = '';
       if (showRowTick && rowTickPosition === 'right') {
-        resultCellHtml = `
-          <div class="result-content">
-            <div class="result-numbers-wrapper" style="gap: ${rowGapMm}mm;">${parts.join('')}</div>
+        mainRowHtml = `
+          <div class="${mainLineClass}">
+            <div class="${wrapperClass}" style="gap: ${rowGapMm}mm;">${parts.join('')}</div>
             <span class="row-tick-mark">✓</span>
           </div>
         `;
       } else if (showRowTick && rowTickPosition === 'after_numbers') {
-        resultCellHtml = `
-          <div class="result-content">
-            <div class="result-numbers-wrapper" style="gap: ${rowGapMm}mm;">${parts.join('')}<span class="row-tick-mark" style="margin-left: 2mm;">✓</span></div>
+        mainRowHtml = `
+          <div class="${mainLineClass}">
+            <div class="${wrapperClass}" style="gap: ${rowGapMm}mm;">${parts.join('')}<span class="row-tick-mark" style="margin-left: 2mm;">✓</span></div>
           </div>
         `;
       } else {
-        resultCellHtml = `<div class="result-content"><div class="result-numbers-wrapper" style="gap: ${rowGapMm}mm;">${parts.join('')}</div></div>`;
+        mainRowHtml = `<div class="${mainLineClass}"><div class="${wrapperClass}" style="gap: ${rowGapMm}mm;">${parts.join('')}</div></div>`;
+      }
+
+      if (promoSubGrid && promoSubGrid.length > 0) {
+        const cardsHtml = promoSubGrid.map(promo => `
+          <div class="promo-pill">
+            ${promo.label ? `<span class="promo-pill-label">${escapeHtml(promo.label)}</span>` : ''}
+            <span class="promo-pill-num ${promo.label ? '' : 'promo-pill-num-full'}">${escapeHtml(promo.number)}</span>
+          </div>
+        `).join('');
+
+        resultCellHtml = `
+          <div class="result-cell-promo-stack">
+            ${mainRowHtml}
+            <div class="promo-sub-grid">${cardsHtml}</div>
+          </div>
+        `;
+      } else {
+        resultCellHtml = mainRowHtml;
       }
     }
 
+    const effectiveRowHeightMm = dynamicRowHeights[def.id] ?? baseRowHeightMm;
+
     return `
-      <tr class="table-row">
+      <tr class="table-row" style="height: ${effectiveRowHeightMm}mm;">
         <td class="col-name">${escapeHtml(def.nameSi)}</td>
         <td class="col-draw">${escapeHtml(item.drawNo)}</td>
         <td class="col-result">${resultCellHtml}</td>
@@ -582,6 +613,87 @@ export function generatePrintHtml(
       flex-shrink: 0;
     }
 
+    .bonus-number-multi {
+      font-size: 8.5pt;
+      line-height: 1.08;
+      white-space: normal;
+      flex-shrink: 1;
+    }
+
+    .result-content-compact {
+      height: auto;
+    }
+
+    .result-numbers-wrapper-compact {
+      height: auto;
+    }
+
+    .result-cell-promo-stack {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      height: 100%;
+      padding: 0.5mm 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .promo-sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.7mm 2mm;
+      margin-top: 0.6mm;
+      padding-right: 0.5mm;
+    }
+
+    .promo-pill {
+      display: flex;
+      align-items: stretch;
+      border: 0.75px solid #2b4c7e;
+      border-radius: 1.5mm;
+      overflow: hidden;
+      height: 3.8mm;
+      background: #ffffff;
+      box-sizing: border-box;
+    }
+
+    .promo-pill-label {
+      flex: 1;
+      padding: 0 1mm;
+      font-size: 6.5pt;
+      font-weight: 700;
+      font-family: ${lotteryNameFontFamily};
+      color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 0.6px solid #2b4c7e;
+      white-space: nowrap;
+      overflow: hidden;
+      line-height: 1;
+      letter-spacing: -0.2px;
+    }
+
+    .promo-pill-num {
+      min-width: 14.5mm;
+      padding: 0 1.2mm;
+      font-size: 8.2pt;
+      font-weight: 700;
+      font-family: ${resultFontFamily};
+      color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      line-height: 1;
+      letter-spacing: 0.3px;
+    }
+
+    .promo-pill-num-full {
+      flex: 1;
+      min-width: 0;
+    }
+
     .no-draw-tag {
       font-size: 9.5pt;
       color: #555555;
@@ -1011,6 +1123,87 @@ export function generateSingleSlipHtml(
       margin-left: 1mm;
       line-height: 1;
       flex-shrink: 0;
+    }
+
+    .bonus-number-multi {
+      font-size: 8.5pt;
+      line-height: 1.08;
+      white-space: normal;
+      flex-shrink: 1;
+    }
+
+    .result-content-compact {
+      height: auto;
+    }
+
+    .result-numbers-wrapper-compact {
+      height: auto;
+    }
+
+    .result-cell-promo-stack {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      height: 100%;
+      padding: 0.5mm 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .promo-sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.7mm 2mm;
+      margin-top: 0.6mm;
+      padding-right: 0.5mm;
+    }
+
+    .promo-pill {
+      display: flex;
+      align-items: stretch;
+      border: 0.75px solid #2b4c7e;
+      border-radius: 1.5mm;
+      overflow: hidden;
+      height: 3.8mm;
+      background: #ffffff;
+      box-sizing: border-box;
+    }
+
+    .promo-pill-label {
+      flex: 1;
+      padding: 0 1mm;
+      font-size: 6.5pt;
+      font-weight: 700;
+      font-family: ${lotteryNameFontFamily};
+      color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-right: 0.6px solid #2b4c7e;
+      white-space: nowrap;
+      overflow: hidden;
+      line-height: 1;
+      letter-spacing: -0.2px;
+    }
+
+    .promo-pill-num {
+      min-width: 14.5mm;
+      padding: 0 1.2mm;
+      font-size: 8.2pt;
+      font-weight: 700;
+      font-family: ${resultFontFamily};
+      color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      line-height: 1;
+      letter-spacing: 0.3px;
+    }
+
+    .promo-pill-num-full {
+      flex: 1;
+      min-width: 0;
     }
 
     .no-draw-tag {

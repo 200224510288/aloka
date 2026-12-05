@@ -34,6 +34,19 @@ export function cleanDigitsOnly(val?: string | null): string {
   return val.replace(/\D/g, '').trim();
 }
 
+function formatBonusString(rawBonus?: string | null): string | undefined {
+  const trimmed = (rawBonus || '').trim();
+  if (!trimmed) return undefined;
+  if (trimmed.includes('/')) {
+    const slashParts = trimmed.split('/').map(p => p.replace(/\D/g, '').trim()).filter(Boolean);
+    if (slashParts.length >= 2) {
+      return slashParts.join(' / ');
+    }
+  }
+  const cleanBonus = cleanDigitsOnly(trimmed);
+  return cleanBonus || undefined;
+}
+
 /**
  * PER-LOTTERY FORMAT SECURITY & OVERLAP PREVENTION
  * 
@@ -65,10 +78,14 @@ export function secureFormatLotteryItem(
   let bonusNumber: string | undefined = undefined;
   let boxedIndex: number | undefined = undefined;
 
-  // 1. KAPRUKA: 5 numbers total (boxedIndex = 0). NEVER a bonus number.
+  const promoOnlyBonus = Array.isArray(rawItem.promotions) && rawItem.promotions.length > 0
+    ? formatBonusString(rawItem.promotions.map(p => p.number).join(' / '))
+    : undefined;
+
+  // 1. KAPRUKA: 5 numbers total (boxedIndex = 0). No bonus unless explicit promotional draws exist.
   if (def.id === 'kapruka') {
     boxedIndex = 0;
-    bonusNumber = undefined; // Kapruka MUST NOT have bonusNumber!
+    bonusNumber = promoOnlyBonus;
 
     if (candidateSuper && validNumbers.length === 4) {
       // e.g. regular [25, 40, 52, 60] + super 15 -> [15, 25, 40, 52, 60]
@@ -90,10 +107,10 @@ export function secureFormatLotteryItem(
     }
   }
 
-  // 2. MEGA POWER: 5 numbers total (boxedIndex = 0). NEVER a bonus number.
+  // 2. MEGA POWER: 5 numbers total (boxedIndex = 0). No bonus unless explicit promotional draws exist.
   else if (def.id === 'mega_power') {
     boxedIndex = 0;
-    bonusNumber = undefined; // Mega Power MUST NOT have bonusNumber!
+    bonusNumber = promoOnlyBonus;
 
     if (candidateSuper && validNumbers.length === 4) {
       // e.g. regular [12, 25, 38, 57] + super 04 -> [04, 12, 25, 38, 57]
@@ -110,10 +127,10 @@ export function secureFormatLotteryItem(
     }
   }
 
-  // 3. VASI: 3 numbers total (2 regular + 1 boxed special at index 2). NEVER a bonus number.
+  // 3. VASI: 3 numbers total (2 regular + 1 boxed special at index 2). No bonus unless explicit promotional draws exist.
   else if (def.id === 'vasi') {
     boxedIndex = 2;
-    bonusNumber = undefined; // Vasi MUST NOT have bonusNumber!
+    bonusNumber = promoOnlyBonus;
 
     if (candidateSuper && validNumbers.length === 2) {
       // e.g. regular [22, 80] + super 11 -> [22, 80, 11]
@@ -130,22 +147,10 @@ export function secureFormatLotteryItem(
     }
   }
 
-  // 4. LOTTERIES WITH BONUS NUMBER (Shanida Wasana, Super Ball, Lagna Wasana, Dhana Sampatha)
+  // 4. LOTTERIES WITH BONUS NUMBER (Shanida Wasana, Super Ball, Lagna Wasana, Dhana Sampatha, Suba Dawasak, Mahajana Sampatha)
   else if (def.hasBonusNumber) {
     boxedIndex = undefined;
-    const rawBonus = (rawItem.bonusNumber || rawItem.superNumber || '').trim();
-    if (rawBonus.includes('/')) {
-      const slashParts = rawBonus.split('/').map(p => p.replace(/\D/g, '').trim()).filter(Boolean);
-      if (slashParts.length >= 2) {
-        bonusNumber = `${slashParts[0]} / ${slashParts[1]}`;
-      } else {
-        const cleanBonus = cleanDigitsOnly(rawBonus);
-        bonusNumber = cleanBonus ? cleanBonus : undefined;
-      }
-    } else {
-      const cleanBonus = cleanDigitsOnly(rawBonus);
-      bonusNumber = cleanBonus ? cleanBonus : undefined;
-    }
+    bonusNumber = formatBonusString(rawItem.bonusNumber || rawItem.superNumber);
 
     // SECURITY: Prevent overlap! Strip bonus number from regular numbers array if accidentally included
     if (bonusNumber) {
@@ -173,7 +178,8 @@ export function secureFormatLotteryItem(
   // 5. TIERED DIGIT LOTTERIES (Ada Sampatha, Jaya Sampatha)
   else if (def.isTieredDigits || def.fieldType === 'tiered_digits_letter') {
     boxedIndex = undefined;
-    bonusNumber = undefined;
+    const hasOfficialPromo = !!rawItem.officialVerified || (Array.isArray(rawItem.promotions) && rawItem.promotions.length > 0);
+    bonusNumber = hasOfficialPromo ? formatBonusString(rawItem.bonusNumber || rawItem.superNumber) : undefined;
 
     if (validNumbers.length === 9) {
       // Raw 9 single digits expanded to [2-digit, 3-digit, 4-digit]
@@ -192,12 +198,20 @@ export function secureFormatLotteryItem(
     }
   }
 
-  // 6. ALL OTHER STANDARD LOTTERIES (Strictly enforce def.numberCount, NO bonus number)
+  // 6. ALL OTHER STANDARD LOTTERIES (Strictly enforce def.numberCount; preserve official/promotional bonuses if present)
   else {
     boxedIndex = def.hasBoxedNumber ? (def.boxedNumberIndex ?? 0) : undefined;
-    bonusNumber = undefined; // Strictly no bonus number for non-bonus lotteries!
+    const hasOfficialPromo = !!rawItem.officialVerified || (Array.isArray(rawItem.promotions) && rawItem.promotions.length > 0);
+    bonusNumber = hasOfficialPromo ? formatBonusString(rawItem.bonusNumber || rawItem.superNumber) : undefined;
     numbers = def.numberCount ? validNumbers.slice(0, def.numberCount) : validNumbers;
   }
+
+  const hasPromotions = Array.isArray(rawItem.promotions) && rawItem.promotions.length > 0;
+  const promotions = hasPromotions
+    ? rawItem.promotions!
+        .map(p => ({ label: String(p.label || '').trim(), number: cleanDigitsOnly(p.number) }))
+        .filter(p => p.number.length > 0)
+    : undefined;
 
   return {
     lotteryId: def.id,
@@ -206,6 +220,7 @@ export function secureFormatLotteryItem(
     zodiac,
     numbers,
     bonusNumber,
+    promotions: promotions && promotions.length > 0 ? promotions : undefined,
     boxedIndex,
     isNoDraw: !!rawItem.isNoDraw,
     noDrawReason: rawItem.noDrawReason,
@@ -318,6 +333,9 @@ export function buildSheetFromOfficialData(
     });
 
     if (official) {
+      const isBoxedSuper = def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi';
+      const promoBonus = official.promotions?.map(p => p.number).join(' / ') || undefined;
+      const officialBonus = isBoxedSuper ? promoBonus : (official.superNumber || promoBonus || undefined);
       // Secure format from live official portal
       return secureFormatLotteryItem({
         lotteryId: def.id,
@@ -326,7 +344,8 @@ export function buildSheetFromOfficialData(
         zodiac: official.zodiacSi || official.zodiacEn || undefined,
         numbers: official.numbers,
         superNumber: official.superNumber || undefined,
-        bonusNumber: def.hasBonusNumber ? (official.superNumber || undefined) : undefined,
+        bonusNumber: (def.hasBonusNumber || !!officialBonus) ? officialBonus : undefined,
+        promotions: official.promotions,
         isNoDraw: false,
         isCheckedAgainstSource: true,
         officialVerified: true,
