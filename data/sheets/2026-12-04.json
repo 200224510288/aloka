@@ -1,14 +1,5 @@
 {
   "branch": "result-generator",
-  "syncedAt": "2026-12-05T10:37:37.136Z",
-  "date": "2026-12-04",
-  "headerDealerName": "S.W.ඔස්මන් ද සිල්වා",
-  "dayOfWeekSi": "සිකුරාදා",
-  "lastCloudUpdate": "2026-12-05T10:37:37.136Z",
-  "headerGreeting": "ඔබට සුබ දවසක් !",
-  "footerAnnouncement": "",
-  "isFooterReviewed": true,
-  "updatedAt": "2026-12-05T10:37:43.331Z",
   "lotteries": [
     {
       "lotteryId": "ada_kotipathi",
@@ -370,19 +361,28 @@
       "officialMatchedAt": "2026-12-05T10:37:43.318Z"
     }
   ],
+  "headerGreeting": "ඔබට සුබ දවසක් !",
   "sources": [
     {
+      "uploadedAt": "2026-12-05T00:39:48.925Z",
       "fileName": "lklottery_results_Sinhala_20261204_Fri.pdf",
+      "fileType": "pdf",
       "fileSize": 61702,
       "pageCount": 1,
+      "id": "doc_1796431188907_hw08w",
       "extractedText": "ෙලා\tතරැයි ප්‍රති ඵල\r\nඅද\t ෙකා්\tටිපති\r\n3191\t \r\nM\t 02\t 38\t 64\t 71\r\nඅද සම්පත\r\n966\t \r\n29\t /\t 329\t /\t 3329\t /\t P\r\nආයු\tෙබා්\r\n54\t \r\nM\t 5\t 8\t 4\t 8\r\nධන නි\t ධා\tනය\r\n2421\t \r\nU\t 01\t 13\t 27\t 39\r\nෙගා\tවි\tෙස\tත\r\n4633\t \r\nX\t 12\t 14\t 34\t 60\r\nහඳහන\r\n1700\r\n මී\r\n \r\nන\t 12\t 38\t 51\t 61\r\nජය සම්පත\r\n573\t \r\n01\t /\t 201\t /\t 2201\t /\t Z\r\nකප්රුක\r\n2541\t \r\nK\t 32\t 13\t 34\t 60\t 69\r\nලග්න\t වා\tස\tනා\tව\r\n5077\r\n මිථු\r\n \r\nන\t 15\t 17\t 18\t 23\r\nමහජන සම්පත\r\n6391\t \r\nP\t 4\t 2\t 3\t 3\t 2\t 9\r\nෙමා්\tටර්\t කා\tරය\r\n1 8\t 9 1 8 4 6\r\nරු\t. 500,000.00\r\n4 7 8 8 6 1\r\nයතුරු\t පැ\tදි\r\n2 1 1 8 9 1\r\nරු\t. 100,000.00\r\n2 9 6 9 6\r\nෙම\tගා\t පවර්\r\n2739\t \r\nT\t 26\t 21\t 31\t 70\t 75\r\nNLB ජය\r\n659\t \r\nP\t 3\t 2\t 4\t 3\r\nසසිරි\r\n1195\t \r\n08\t 15\t 48\r\nශනි\tදා\t වා\tස\tනා\tව\r\n5526\t \r\nL\t 09\t 31\t 42\t 77\t 3 3 5 4 6\r\nසු\tබ දවසක්\r\n507\t \r\nකටක\t 31\t 32\t 42\t 6 7 6 0\t /\t 7 6 0\r\nසු\tපර්\t ෙබා්\tල්\r\n3365\t \r\nV\t 43\t 46\t 47\t 50\t 2 1 7 0 0\r\nසුපිරි\tධන ස.\r\n1099\t \r\nZ\t 7\t 8\t 2\t 2\t 0\t 1\r\nවා\tසි\r\n65\t \r\nH\t 76\t 86\t 09\r\n2026-12-04සිකු\t රා\tදා\r\n©lklottery.com. අප ශ්‍රී\t ලං\tකා\tෙ\u0000\t ෙලා\tතරැයි මණ්ඩල\t හා\t අනුබද්ධ ආයතනයක්\t ෙනා\tවන අතර,\t ෙම\tය නි ල ප්‍රති ඵල සමග නි රව\tද\u0000\tතා\tවය තහවුරු කර\tගැ\tනී\tෙම\tන්\t පසුව පළ කිරී මට වගබ\tලා\tගන්න.",
       "totalFilePages": 1,
-      "fileType": "pdf",
-      "filePath": "[Stored in Browser Session]",
-      "uploadedAt": "2026-12-05T00:39:48.925Z",
       "detectedDate": "2026-12-04",
       "status": "extracted",
-      "id": "doc_1796431188907_hw08w"
+      "filePath": "[Stored in Browser Session]"
     }
-  ]
+  ],
+  "date": "2026-12-04",
+  "headerDealerName": "S.W.ඔස්මන් ද සිල්වා",
+  "syncedAt": "2026-12-05T10:48:28.431Z",
+  "updatedAt": "2026-12-05T10:48:34.157Z",
+  "lastCloudUpdate": "2026-12-05T10:48:28.431Z",
+  "isFooterReviewed": false,
+  "dayOfWeekSi": "සිකුරාදා",
+  "footerAnnouncement": ""
 }
