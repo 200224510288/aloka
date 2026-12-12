@@ -330,7 +330,7 @@ export function parseToIsoDate(rawDateStr?: string | null): string | null {
       const day = String(d.getDate()).padStart(2, '0');
       return `${year}-${month}-${day}`;
     }
-  } catch { }
+  } catch {}
 
   return null;
 }
@@ -492,11 +492,6 @@ function extractDlbSpecialImgUrl(htmlFragment: string): string | null {
 }
 
 /**
- * Fetch and extract results directly from NLB official website (https://www.nlb.lk/results)
- * Supports live homepage or date-specific archive queries.
- * Handles dynamic cookie handshake ("human=...") automatically.
- */
-/**
  * Resilient fetch wrapper that retries once after a short delay on network errors, timeouts, or 5xx responses.
  */
 async function fetchWithRetry(
@@ -528,7 +523,7 @@ async function fetchWithRetry(
 
 /**
  * Fetch and extract results directly from NLB official website (https://www.nlb.lk/results)
- * Supports live homepage or date-specific archive queries.
+ * Supports live homepage or date-specific hybrid queries (homepage + missing archive slugs).
  * Handles dynamic cookie handshake ("human=...") automatically.
  */
 export async function fetchNlbOfficialResults(targetDate?: string): Promise<OfficialFetchResponse> {
@@ -538,16 +533,13 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
 
   try {
     // Step 1: Initial request to obtain challenge cookie
-    const res1 = await fetch(targetUrl, {
-      const res1 = await fetchWithRetry(targetUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(15000),
-      });
+    const res1 = await fetchWithRetry(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      cache: 'no-store',
     }, 15000, 1);
 
     if (!res1.ok) {
@@ -571,12 +563,9 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
     };
 
     // Step 2: Request live results HTML with validated authorization cookie
-    const res2 = await fetch(targetUrl, {
-      const res2 = await fetchWithRetry(targetUrl, {
-        headers: nlbHeaders,
-        cache: 'no-store',
-        signal: AbortSignal.timeout(20000),
-      });
+    const res2 = await fetchWithRetry(targetUrl, {
+      headers: nlbHeaders,
+      cache: 'no-store',
     }, 20000, 1);
 
     if (!res2.ok) {
@@ -586,135 +575,58 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
     const html = await res2.text();
     const blocks = html.split('<li class="lbox">').slice(1);
 
-    // Extract draw date from homepage
+    // Hybrid Step 2a: Parse all matching-date blocks from the homepage first
     let homepageDrawDate: string | null = null;
     const homepageLotteries: OfficialFetchedLottery[] = [];
 
     for (const rawBlock of blocks) {
-      const titleMatch = rawBlock.match(/<h4><span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span><\/h4>/i);
-      if (titleMatch) {
-        homepageDrawDate = titleMatch[3].trim();
-        break;
-      }
-    }
-    const block = rawBlock.split('<div class="but">')[0];
+      const block = rawBlock.split('<div class="but">')[0];
 
-    const homepageIso = parseToIsoDate(homepageDrawDate);
-    const titleMatch = block.match(/<h4><span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span><\/h4>/i);
-    if (!titleMatch) continue;
+      const titleMatch = block.match(/<h4><span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span><\/h4>/i);
+      if (!titleMatch) continue;
 
-    // If no targetDate requested, OR homepage matches targetDate: parse homepage directly
-    if (!targetIso || homepageIso === targetIso) {
-      const lotteries: OfficialFetchedLottery[] = [];
-      let detectedDrawDate: string | null = homepageDrawDate;
       const [_, rawName, rawDrawNo, rawDate] = titleMatch;
       const officialName = rawName.trim();
       const drawNo = rawDrawNo.trim();
       const drawDate = rawDate.trim();
 
-      for (const rawBlock of blocks) {
-        const block = rawBlock.split('<div class="but">')[0];
-        if (!homepageDrawDate) {
-          homepageDrawDate = drawDate;
-        }
-
-        const titleMatch = block.match(/<h4><span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span><\/h4>/i);
-        if (!titleMatch) continue;
-        // If targetIso was requested, only keep homepage blocks matching targetIso
-        if (targetIso && parseToIsoDate(drawDate) !== targetIso) {
-          continue;
-        }
-
-        const [_, rawName, rawDrawNo, rawDate] = titleMatch;
-        const officialName = rawName.trim();
-        const drawNo = rawDrawNo.trim();
-        const drawDate = rawDate.trim();
-        const letterMatch = block.match(/<li[^>]*title="Letter"[^>]*>([\s\S]*?)<\/li>/i);
-        const letter = letterMatch ? letterMatch[1].trim() : null;
-
-        if (!detectedDrawDate) {
-          detectedDrawDate = drawDate;
-        }
-        const matchedDef = findMatchingLottery(officialName, 'NLB');
-        const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('suba') || officialName.toLowerCase().includes('handahana');
-
-        const letterMatch = block.match(/<li[^>]*title="Letter"[^>]*>([\s\S]*?)<\/li>/i);
-        const letter = letterMatch ? letterMatch[1].trim() : null;
-        let zodiacDetails: ZodiacMatchInfo | null = null;
-        let zodiacEn: string | null = null;
-        if (isZodiacLottery) {
-          const zodiacMatch = block.match(/<li[^>]*title="Zodiac"[^>]*>([\s\S]*?)<\/li>/i);
-          const rawZodiac = zodiacMatch ? zodiacMatch[1].trim() : null;
-          zodiacDetails = rawZodiac ? identifyZodiac(rawZodiac) : null;
-          zodiacEn = zodiacDetails?.en || (rawZodiac ? rawZodiac.toUpperCase() : null);
-        }
-
-        const matchedDef = findMatchingLottery(officialName, 'NLB');
-        const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('suba') || officialName.toLowerCase().includes('handahana');
-        const superNumMatch = block.match(/<li[^>]*title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
-        const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
-
-        let zodiacDetails: ZodiacMatchInfo | null = null;
-        let zodiacEn: string | null = null;
-        if (isZodiacLottery) {
-          const zodiacMatch = block.match(/<li[^>]*title="Zodiac"[^>]*>([\s\S]*?)<\/li>/i);
-          const rawZodiac = zodiacMatch ? zodiacMatch[1].trim() : null;
-          zodiacDetails = rawZodiac ? identifyZodiac(rawZodiac) : null;
-          zodiacEn = zodiacDetails?.en || (rawZodiac ? rawZodiac.toUpperCase() : null);
-        }
-        const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
-          block,
-          matchedDef
-        );
-        const effectiveSuperNumber = superNumber || promotionalBonus;
-
-        const superNumMatch = block.match(/<li[^>]*title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
-        const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
-        const logoMatch = block.match(/data-src="([^"]+)"/i);
-        const logoUrl = logoMatch ? `https://www.nlb.lk/${logoMatch[1]}` : null;
-
-        const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
-          block,
-          matchedDef
-        );
-        const effectiveSuperNumber = superNumber || promotionalBonus;
-        homepageLotteries.push({
-          officialName,
-          matchedLotteryId: matchedDef ? matchedDef.id : null,
-          lotteryNameSi: matchedDef?.nameSi,
-          lotteryNameEn: matchedDef?.nameEn,
-          drawNo,
-          drawDate,
-          letter,
-          zodiacEn,
-          zodiacSi: zodiacDetails?.si || null,
-          zodiacSymbol: zodiacDetails?.symbol || null,
-          zodiacImgUrl: null,
-          zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-          superNumber: effectiveSuperNumber,
-          promotions,
-          numbers: finalNumbers,
-          logoUrl,
-          board: 'NLB',
-          rawBlockPreview: block.slice(0, 300),
-        });
+      if (!homepageDrawDate) {
+        homepageDrawDate = drawDate;
       }
+
+      // If targetIso was requested, only keep homepage blocks matching targetIso
+      if (targetIso && parseToIsoDate(drawDate) !== targetIso) {
+        continue;
+      }
+
+      const letterMatch = block.match(/<li[^>]*title="Letter"[^>]*>([\s\S]*?)<\/li>/i);
+      const letter = letterMatch ? letterMatch[1].trim() : null;
+
+      const matchedDef = findMatchingLottery(officialName, 'NLB');
+      const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('suba') || officialName.toLowerCase().includes('handahana');
+
+      let zodiacDetails: ZodiacMatchInfo | null = null;
+      let zodiacEn: string | null = null;
+      if (isZodiacLottery) {
+        const zodiacMatch = block.match(/<li[^>]*title="Zodiac"[^>]*>([\s\S]*?)<\/li>/i);
+        const rawZodiac = zodiacMatch ? zodiacMatch[1].trim() : null;
+        zodiacDetails = rawZodiac ? identifyZodiac(rawZodiac) : null;
+        zodiacEn = zodiacDetails?.en || (rawZodiac ? rawZodiac.toUpperCase() : null);
+      }
+
+      const superNumMatch = block.match(/<li[^>]*title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
+      const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
+
+      const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
+        block,
+        matchedDef
+      );
+      const effectiveSuperNumber = superNumber || promotionalBonus;
 
       const logoMatch = block.match(/data-src="([^"]+)"/i);
       const logoUrl = logoMatch ? `https://www.nlb.lk/${logoMatch[1]}` : null;
-      const nlbLotterySlugs = [
-        { name: 'Suba Dawasak', slug: 'suba-dawasak', id: 'suba_dawasak' },
-        { name: 'Ayubo', slug: 'ayubo', id: 'ayubo' },
-        { name: 'Govisetha', slug: 'govisetha', id: 'govisetha' },
-        { name: 'Mahajana Sampatha', slug: 'mahajana-sampatha', id: 'mahajana_sampatha' },
-        { name: 'Dhana Nidhanaya', slug: 'dhana-nidhanaya', id: 'dhana_nidhanaya' },
-        { name: 'Mega Power', slug: 'mega-power', id: 'mega_power' },
-        { name: 'Handahana', slug: 'handahana', id: 'handahana' },
-        { name: 'Ada Sampatha', slug: 'ada-sampatha', id: 'ada_sampatha' },
-        { name: 'NLB Jaya', slug: 'nlb-jaya', id: 'nlb_jaya' },
-      ];
 
-      lotteries.push({
+      homepageLotteries.push({
         officialName,
         matchedLotteryId: matchedDef ? matchedDef.id : null,
         lotteryNameSi: matchedDef?.nameSi,
@@ -735,20 +647,28 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
         rawBlockPreview: block.slice(0, 300),
       });
     }
+
+    const nlbLotterySlugs = [
+      { name: 'Suba Dawasak', slug: 'suba-dawasak', id: 'suba_dawasak' },
+      { name: 'Ayubo', slug: 'ayubo', id: 'ayubo' },
+      { name: 'Govisetha', slug: 'govisetha', id: 'govisetha' },
+      { name: 'Mahajana Sampatha', slug: 'mahajana-sampatha', id: 'mahajana_sampatha' },
+      { name: 'Dhana Nidhanaya', slug: 'dhana-nidhanaya', id: 'dhana_nidhanaya' },
+      { name: 'Mega Power', slug: 'mega-power', id: 'mega_power' },
+      { name: 'Handahana', slug: 'handahana', id: 'handahana' },
+      { name: 'Ada Sampatha', slug: 'ada-sampatha', id: 'ada_sampatha' },
+      { name: 'NLB Jaya', slug: 'nlb-jaya', id: 'nlb_jaya' },
+    ];
+
     const foundIds = new Set(homepageLotteries.map(l => l.matchedLotteryId).filter(Boolean));
     const missingSlugs = targetIso ? nlbLotterySlugs.filter(lot => !foundIds.has(lot.id)) : [];
 
     // If no targetDate requested OR all 9 NLB lotteries matched on homepage, return immediately
     if (!targetIso || missingSlugs.length === 0) {
       return {
-        success: true,
         success: homepageLotteries.length > 0,
         sourceUrl: targetUrl,
         fetchedAt: new Date().toISOString(),
-        drawDate: detectedDrawDate,
-        totalLotteries: lotteries.length,
-        matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
-        lotteries,
         drawDate: homepageLotteries[0]?.drawDate || targetDate || homepageDrawDate,
         totalLotteries: homepageLotteries.length,
         matchedCount: homepageLotteries.filter(l => !!l.matchedLotteryId).length,
@@ -763,291 +683,321 @@ export async function fetchNlbOfficialResults(targetDate?: string): Promise<Offi
       };
     }
 
-    // Step 3: Target date archive query for NLB lotteries
-    const nlbLotterySlugs = [
-      { name: 'Suba Dawasak', slug: 'suba-dawasak', id: 'suba_dawasak' },
-      { name: 'Ayubo', slug: 'ayubo', id: 'ayubo' },
-      { name: 'Govisetha', slug: 'govisetha', id: 'govisetha' },
-      { name: 'Mahajana Sampatha', slug: 'mahajana-sampatha', id: 'mahajana_sampatha' },
-      { name: 'Dhana Nidhanaya', slug: 'dhana-nidhanaya', id: 'dhana_nidhanaya' },
-      { name: 'Mega Power', slug: 'mega-power', id: 'mega_power' },
-      { name: 'Handahana', slug: 'handahana', id: 'handahana' },
-      { name: 'Ada Sampatha', slug: 'ada-sampatha', id: 'ada_sampatha' },
-      { name: 'NLB Jaya', slug: 'nlb-jaya', id: 'nlb_jaya' },
-    ];
+    // Step 3: Hybrid archive query ONLY for NLB lotteries missing from homepage for targetIso
+    const historicalPromises = missingSlugs.map(async (lot): Promise<OfficialFetchedLottery | null> => {
+      try {
+        const res = await fetchWithRetry(`https://www.nlb.lk/results/${lot.slug}`, {
+          headers: nlbHeaders,
+          cache: 'no-store',
+        }, 18000, 1);
+        if (!res.ok) return null;
+        const pageHtml = await res.text();
+        const rows = [...pageHtml.matchAll(/<tr>\s*<td><b>(\d+)<\/b><br>([^<]+)<\/td>([\s\S]*?)<\/tr>/gi)];
 
-    const historicalPromises = nlbLotterySlugs.map(async (lot): Promise<OfficialFetchedLottery | null> => {
-      // Step 3: Hybrid archive query ONLY for NLB lotteries missing from homepage for targetIso
-      const historicalPromises = missingSlugs.map(async (lot): Promise<OfficialFetchedLottery | null> => {
-        try {
-          const res = await fetch(`https://www.nlb.lk/results/${lot.slug}`, {
-            const res = await fetchWithRetry(`https://www.nlb.lk/results/${lot.slug}`, {
-              headers: nlbHeaders,
-              cache: 'no-store',
-              signal: AbortSignal.timeout(15000),
-            });
-          }, 18000, 1);
-          if (!res.ok) return null;
-          const pageHtml = await res.text();
-          const rows = [...pageHtml.matchAll(/<tr>\s*<td><b>(\d+)<\/b><br>([^<]+)<\/td>([\s\S]*?)<\/tr>/gi)];
+        for (const r of rows) {
+          const drawNo = r[1].trim();
+          const drawDate = r[2].trim();
+          if (parseToIsoDate(drawDate) === targetIso) {
+            const content = r[3];
+            const letterMatch = content.match(/<li title="Letter"[^>]*>([\s\S]*?)<\/li>/i);
+            const letter = letterMatch ? letterMatch[1].trim() : null;
 
-          for (const r of rows) {
-            const drawNo = r[1].trim();
-            const drawDate = r[2].trim();
-            if (parseToIsoDate(drawDate) === targetIso) {
-              const content = r[3];
-              const letterMatch = content.match(/<li title="Letter"[^>]*>([\s\S]*?)<\/li>/i);
-              const letter = letterMatch ? letterMatch[1].trim() : null;
+            const matchedDef = STANDARD_LOTTERIES.find(d => d.id === lot.id) || findMatchingLottery(lot.name, 'NLB');
+            const isZodiacLottery = matchedDef?.requiresZodiac || lot.slug.includes('suba') || lot.slug.includes('handahana');
 
-              const matchedDef = STANDARD_LOTTERIES.find(d => d.id === lot.id) || findMatchingLottery(lot.name, 'NLB');
-              const isZodiacLottery = matchedDef?.requiresZodiac || lot.slug.includes('suba') || lot.slug.includes('handahana');
-
-              let zodiacDetails: ZodiacMatchInfo | null = null;
-              let zodiacEn: string | null = null;
-              if (isZodiacLottery) {
-                const zodiacMatch = content.match(/<li title="Zodiac"[^>]*>([\s\S]*?)<\/li>/i);
-                const rawZodiac = zodiacMatch ? zodiacMatch[1].trim() : null;
-                zodiacDetails = rawZodiac ? identifyZodiac(rawZodiac) : null;
-                zodiacEn = zodiacDetails?.en || (rawZodiac ? rawZodiac.toUpperCase() : null);
-              }
-
-              const superNumMatch = content.match(/<li title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
-              const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
-
-              const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
-                content,
-                matchedDef
-              );
-              const effectiveSuperNumber = superNumber || promotionalBonus;
-
-              return {
-                officialName: lot.name,
-                matchedLotteryId: matchedDef ? matchedDef.id : lot.id,
-                lotteryNameSi: matchedDef?.nameSi,
-                lotteryNameEn: matchedDef?.nameEn,
-                drawNo,
-                drawDate,
-                letter,
-                zodiacEn,
-                zodiacSi: zodiacDetails?.si || null,
-                zodiacSymbol: zodiacDetails?.symbol || null,
-                zodiacImgUrl: null,
-                zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-                superNumber: effectiveSuperNumber,
-                promotions,
-                numbers: finalNumbers,
-                logoUrl: null,
-                board: 'NLB' as BoardType,
-                rawBlockPreview: content.slice(0, 200),
-              };
+            let zodiacDetails: ZodiacMatchInfo | null = null;
+            let zodiacEn: string | null = null;
+            if (isZodiacLottery) {
+              const zodiacMatch = content.match(/<li title="Zodiac"[^>]*>([\s\S]*?)<\/li>/i);
+              const rawZodiac = zodiacMatch ? zodiacMatch[1].trim() : null;
+              zodiacDetails = rawZodiac ? identifyZodiac(rawZodiac) : null;
+              zodiacEn = zodiacDetails?.en || (rawZodiac ? rawZodiac.toUpperCase() : null);
             }
+
+            const superNumMatch = content.match(/<li title="Super Number"[^>]*>([\s\S]*?)<\/li>/i);
+            const superNumber = superNumMatch ? superNumMatch[1].trim() : null;
+
+            const { numbers: finalNumbers, promotionalBonus, promotions } = parseNlbNumbersAndPromotions(
+              content,
+              matchedDef
+            );
+            const effectiveSuperNumber = superNumber || promotionalBonus;
+
+            return {
+              officialName: lot.name,
+              matchedLotteryId: matchedDef ? matchedDef.id : lot.id,
+              lotteryNameSi: matchedDef?.nameSi,
+              lotteryNameEn: matchedDef?.nameEn,
+              drawNo,
+              drawDate,
+              letter,
+              zodiacEn,
+              zodiacSi: zodiacDetails?.si || null,
+              zodiacSymbol: zodiacDetails?.symbol || null,
+              zodiacImgUrl: null,
+              zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
+              superNumber: effectiveSuperNumber,
+              promotions,
+              numbers: finalNumbers,
+              logoUrl: null,
+              board: 'NLB' as BoardType,
+              rawBlockPreview: content.slice(0, 200),
+            };
           }
-          return null;
-        } catch (err) {
-          console.warn(`[NLB Fetcher] Failed historical fetch for ${lot.name}:`, err);
-          return null;
         }
-      });
+        return null;
+      } catch (err) {
+        console.warn(`[NLB Fetcher] Failed historical fetch for ${lot.name}:`, err);
+        return null;
+      }
+    });
 
-      const settled = await Promise.all(historicalPromises);
-      const lotteries: OfficialFetchedLottery[] = settled.filter((item): item is OfficialFetchedLottery => item !== null);
-      const archivedLotteries = settled.filter((item): item is OfficialFetchedLottery => item !== null);
-      const lotteries: OfficialFetchedLottery[] = [...homepageLotteries, ...archivedLotteries];
+    const settled = await Promise.all(historicalPromises);
+    const archivedLotteries = settled.filter((item): item is OfficialFetchedLottery => item !== null);
+    const lotteries: OfficialFetchedLottery[] = [...homepageLotteries, ...archivedLotteries];
 
-      return {
-        success: lotteries.length > 0,
-        sourceUrl: targetUrl,
-        fetchedAt: new Date().toISOString(),
-        drawDate: targetDate || homepageDrawDate,
-        totalLotteries: lotteries.length,
-        matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
-        lotteries,
-        boards: ['NLB'],
-        handshakeDetails: {
-          humanToken,
-          responseTimeMs: Date.now() - startTime,
-          htmlLength: html.length,
-          notes: `Date-specific archive lookup for ${targetDate}`,
-          notes: `Hybrid NLB lookup for ${targetDate}: ${homepageLotteries.length} homepage, ${archivedLotteries.length} archive`,
-        },
-      };
-    } catch (error: any) {
-      console.error('Error fetching NLB results:', error);
-      return {
-        success: false,
-        sourceUrl: targetUrl,
-        fetchedAt: new Date().toISOString(),
-        drawDate: null,
-        totalLotteries: 0,
-        matchedCount: 0,
-        lotteries: [],
-        error: error.message || 'Unknown network or parsing error on NLB',
-      };
-    }
+    return {
+      success: lotteries.length > 0,
+      sourceUrl: targetUrl,
+      fetchedAt: new Date().toISOString(),
+      drawDate: targetDate || homepageDrawDate,
+      totalLotteries: lotteries.length,
+      matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
+      lotteries,
+      boards: ['NLB'],
+      handshakeDetails: {
+        humanToken,
+        responseTimeMs: Date.now() - startTime,
+        htmlLength: html.length,
+        notes: `Hybrid NLB lookup for ${targetDate}: ${homepageLotteries.length} homepage, ${archivedLotteries.length} archive`,
+      },
+    };
+  } catch (error: any) {
+    console.error('Error fetching NLB results:', error);
+    return {
+      success: false,
+      sourceUrl: targetUrl,
+      fetchedAt: new Date().toISOString(),
+      drawDate: null,
+      totalLotteries: 0,
+      matchedCount: 0,
+      lotteries: [],
+      error: error.message || 'Unknown network or parsing error on NLB',
+    };
   }
+}
 
 /**
  * Fetch and extract live or archive results directly from DLB official website (https://www.dlb.lk/result/2/)
  */
 export async function fetchDlbOfficialResults(targetDate?: string): Promise<OfficialFetchResponse> {
-    const startTime = Date.now();
-    const targetUrl = 'https://www.dlb.lk/result/2/';
-    const targetIso = targetDate ? parseToIsoDate(targetDate) : null;
+  const startTime = Date.now();
+  const targetUrl = 'https://www.dlb.lk/result/2/';
+  const targetIso = targetDate ? parseToIsoDate(targetDate) : null;
 
-    // Pre-warm Tesseract worker asynchronously in parallel with HTML fetch
-    getSharedWorker().catch(() => { });
+  // Pre-warm Tesseract worker asynchronously in parallel with HTML fetch
+  getSharedWorker().catch(() => {});
 
-    try {
-      const res = await fetch(targetUrl, {
-        const res = await fetchWithRetry(targetUrl, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-          cache: 'no-store',
-          signal: AbortSignal.timeout(10000),
-        });
-      }, 15000, 1);
+  try {
+    const res = await fetchWithRetry(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      cache: 'no-store',
+    }, 15000, 1);
 
-      if (!res.ok) {
-        throw new Error(`DLB request returned HTTP status ${res.status}`);
-      }
+    if (!res.ok) {
+      throw new Error(`DLB request returned HTTP status ${res.status}`);
+    }
 
-      const html = await res.text();
-      const responseTimeMs = Date.now() - startTime;
+    const html = await res.text();
+    const responseTimeMs = Date.now() - startTime;
 
-      // Check detected draw date on DLB homepage
-      const parts = html.split('<h3 class="lot_m_re_date">');
-      let homepageDrawDate: string | null = null;
-      const homepageLotteries: OfficialFetchedLottery[] = [];
+    // Hybrid Step 1: Parse all matching-date blocks from the DLB homepage first
+    const parts = html.split('<h3 class="lot_m_re_date">');
+    let homepageDrawDate: string | null = null;
+    const homepageLotteries: OfficialFetchedLottery[] = [];
 
-      for (let i = 1; i < parts.length; i++) {
-        const dateMatch = parts[i].match(/^\s*Draw Number\s*-\s*(\d+)\s*\|\s*([^<]+)/i);
-        if (dateMatch) {
-          homepageDrawDate = dateMatch[2].trim();
-          break;
-        }
-      }
+    for (let i = 1; i < parts.length; i++) {
       const prevPart = parts[i - 1];
       const currPart = parts[i];
 
-      const homepageIso = parseToIsoDate(homepageDrawDate);
       const nameMatch = [...prevPart.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].pop();
       if (!nameMatch) continue;
       const officialName = nameMatch[1].replace(/<[^>]+>/g, '').trim();
 
-      // If no targetDate requested, OR homepage matches targetDate: parse homepage directly
-      if (!targetIso || homepageIso === targetIso) {
-        const lotteries: OfficialFetchedLottery[] = [];
-        let detectedDrawDate: string | null = homepageDrawDate;
-        const dateMatch = currPart.match(/^\s*Draw Number\s*-\s*(\d+)\s*\|\s*([^<]+)/i);
-        const drawNo = dateMatch ? dateMatch[1].trim() : '';
-        const drawDate = dateMatch ? dateMatch[2].trim() : '';
+      const dateMatch = currPart.match(/^\s*Draw Number\s*-\s*(\d+)\s*\|\s*([^<]+)/i);
+      const drawNo = dateMatch ? dateMatch[1].trim() : '';
+      const drawDate = dateMatch ? dateMatch[2].trim() : '';
 
-        for (let i = 1; i < parts.length; i++) {
-          const prevPart = parts[i - 1];
-          const currPart = parts[i];
-          if (!homepageDrawDate && drawDate) {
-            homepageDrawDate = drawDate;
+      if (!homepageDrawDate && drawDate) {
+        homepageDrawDate = drawDate;
+      }
+
+      if (targetIso && parseToIsoDate(drawDate) !== targetIso) {
+        continue;
+      }
+
+      const ulMatch = currPart.match(/<ul class="result_detail_result">([\s\S]*?)<\/ul>/i);
+      const ulContent = ulMatch ? ulMatch[1] : '';
+
+      const letterMatch = ulContent.match(/<h6 class="eng_letter">([\s\S]*?)<\/h6>/i);
+      const letter = letterMatch ? letterMatch[1].trim() : null;
+
+      const matchedDef = findMatchingLottery(officialName, 'DLB');
+      const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('lagna');
+
+      let zodiacDetails: ZodiacMatchInfo | null = null;
+      let zodiacImgUrl: string | null = null;
+
+      if (isZodiacLottery) {
+        const imgMatches = [...currPart.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)];
+        for (const m of imgMatches) {
+          const src = m[1];
+          const match = identifyZodiac(src);
+          if (match) {
+            zodiacDetails = match;
+            zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
+            break;
           }
+        }
 
-          const nameMatch = [...prevPart.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].pop();
-          if (!nameMatch) continue;
-          const officialName = nameMatch[1].replace(/<[^>]+>/g, '').trim();
-          if (targetIso && parseToIsoDate(drawDate) !== targetIso) {
-            continue;
+        if (!zodiacDetails) {
+          const textMatch = identifyZodiac(ulContent);
+          if (textMatch) {
+            zodiacDetails = textMatch;
           }
+        }
+      }
 
-          const dateMatch = currPart.match(/^\s*Draw Number\s*-\s*(\d+)\s*\|\s*([^<]+)/i);
-          const drawNo = dateMatch ? dateMatch[1].trim() : '';
-          const drawDate = dateMatch ? dateMatch[2].trim() : '';
-          const ulMatch = currPart.match(/<ul class="result_detail_result">([\s\S]*?)<\/ul>/i);
-          const ulContent = ulMatch ? ulMatch[1] : '';
+      const numbers = [...ulContent.matchAll(/<h6[^>]*class="[^"]*number_circle[^"]*"[^>]*>([\s\S]*?)<\/h6>/gi)]
+        .map(m => m[1].trim());
 
-          if (!detectedDrawDate && drawDate) {
-            detectedDrawDate = drawDate;
-          }
-          const letterMatch = ulContent.match(/<h6 class="eng_letter">([\s\S]*?)<\/h6>/i);
-          const letter = letterMatch ? letterMatch[1].trim() : null;
+      let superNumber: string | null = null;
+      let regularNumbers = [...numbers];
 
-          const ulMatch = currPart.match(/<ul class="result_detail_result">([\s\S]*?)<\/ul>/i);
-          const ulContent = ulMatch ? ulMatch[1] : '';
-          const matchedDef = findMatchingLottery(officialName, 'DLB');
-          const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('lagna');
+      // Track special promotional draw image without blocking synchronous HTML parse
+      const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(currPart) : null;
 
-          const letterMatch = ulContent.match(/<h6 class="eng_letter">([\s\S]*?)<\/h6>/i);
-          const letter = letterMatch ? letterMatch[1].trim() : null;
-          let zodiacDetails: ZodiacMatchInfo | null = null;
-          let zodiacImgUrl: string | null = null;
+      if (officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
+        superNumber = regularNumbers[2];
+        regularNumbers = [regularNumbers[0], regularNumbers[1]];
+      } else if (officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
+        superNumber = regularNumbers[4];
+        regularNumbers = regularNumbers.slice(0, 4);
+      }
 
-          const matchedDef = findMatchingLottery(officialName, 'DLB');
-          const isZodiacLottery = matchedDef?.requiresZodiac || officialName.toLowerCase().includes('lagna');
+      if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
+        if (regularNumbers.length === 4) {
+          const d4 = regularNumbers.join('');
+          regularNumbers = [d4.slice(2), d4.slice(1), d4];
+        } else if (regularNumbers.length === 9) {
+          regularNumbers = [
+            regularNumbers.slice(0, 2).join(''),
+            regularNumbers.slice(2, 5).join(''),
+            regularNumbers.slice(5, 9).join(''),
+          ];
+        }
+      }
 
-          let zodiacDetails: ZodiacMatchInfo | null = null;
-          let zodiacImgUrl: string | null = null;
+      homepageLotteries.push({
+        officialName,
+        matchedLotteryId: matchedDef ? matchedDef.id : null,
+        lotteryNameSi: matchedDef?.nameSi,
+        lotteryNameEn: matchedDef?.nameEn,
+        drawNo,
+        drawDate,
+        letter,
+        zodiacEn: zodiacDetails?.en || null,
+        zodiacSi: zodiacDetails?.si || null,
+        zodiacSymbol: zodiacDetails?.symbol || null,
+        zodiacImgUrl: zodiacImgUrl || null,
+        zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
+        superNumber,
+        numbers: regularNumbers,
+        logoUrl: null,
+        board: 'DLB',
+        rawBlockPreview: ulContent.replace(/\s+/g, ' ').slice(0, 250),
+        rawSpecialImgUrl,
+      });
+    }
 
-          if (isZodiacLottery) {
-            const imgMatches = [...currPart.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)];
-            for (const m of imgMatches) {
-              const src = m[1];
-              const match = identifyZodiac(src);
-              if (match) {
-                zodiacDetails = match;
-                zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
-                break;
-              }
-              if (isZodiacLottery) {
-                const imgMatches = [...currPart.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)];
-                for (const m of imgMatches) {
-                  const src = m[1];
-                  const match = identifyZodiac(src);
-                  if (match) {
-                    zodiacDetails = match;
-                    zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
-                    break;
-                  }
-                }
+    const dlbLotteriesPagination = [
+      { officialName: 'Ada Kotipathi', dlbId: 11, id: 'ada_kotipathi' },
+      { officialName: 'Shanida', dlbId: 1, id: 'shanida_wasana' },
+      { officialName: 'Lagna Wasana', dlbId: 2, id: 'lagna_wasana' },
+      { officialName: 'Supiri Dhana Sampatha', dlbId: 17, id: 'dhana_sampatha' },
+      { officialName: 'Super Ball', dlbId: 3, id: 'super_ball' },
+      { officialName: 'Kapruka', dlbId: 12, id: 'kapruka' },
+      { officialName: 'Waasi', dlbId: 19, id: 'vasi' },
+      { officialName: 'Sasiri', dlbId: 13, id: 'sasiri' },
+      { officialName: 'Jaya Sampatha', dlbId: 18, id: 'jaya_sampatha' },
+    ];
 
-                if (!zodiacDetails) {
-                  const textMatch = identifyZodiac(ulContent);
-                  if (textMatch) {
-                    zodiacDetails = textMatch;
-                  }
-                  if (!zodiacDetails) {
-                    const textMatch = identifyZodiac(ulContent);
-                    if (textMatch) {
-                      zodiacDetails = textMatch;
+    const foundDlbIds = new Set(homepageLotteries.map(l => l.matchedLotteryId).filter(Boolean));
+    const missingDlbLots = targetIso ? dlbLotteriesPagination.filter(lot => !foundDlbIds.has(lot.id)) : [];
+
+    let archivedLotteries: OfficialFetchedLottery[] = [];
+
+    if (missingDlbLots.length > 0) {
+      // Hybrid Step 2: Query result/pagination_re ONLY for DLB lotteries missing from homepage for targetIso
+      const historicalPromises = missingDlbLots.map(async (lot): Promise<OfficialFetchedLottery | null> => {
+        try {
+          const pagRes = await fetchWithRetry('https://www.dlb.lk/result/pagination_re', {
+            method: 'POST',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: `pageId=0&resultID=&lotteryID=${lot.dlbId}&lastsegment=2`,
+            cache: 'no-store',
+          }, 12000, 1);
+          if (!pagRes.ok) return null;
+          const pagHtml = await pagRes.text();
+          const rows = pagHtml.split('<tr>').filter(r => r.trim());
+
+          for (const r of rows) {
+            const dm = r.match(/(\d+)\s*\|\s*([^<]+)/);
+            if (dm) {
+              const drawNo = dm[1].trim();
+              const rawDate = dm[2].trim();
+              if (parseToIsoDate(rawDate) === targetIso) {
+                const matchedDef = STANDARD_LOTTERIES.find(d => d.id === lot.id) || findMatchingLottery(lot.officialName, 'DLB');
+
+                const letter = r.match(/<li[^>]*class="[^"]*res_eng_letter[^"]*"[^>]*>([\s\S]*?)<\/li>/i)?.[1]?.trim() || null;
+                const numbers = [...r.matchAll(/<li[^>]*class="[^"]*res_number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
+                  .map(m => m[1].trim())
+                  .filter(n => n.length > 0);
+
+                let zodiacDetails: ZodiacMatchInfo | null = null;
+                let zodiacImgUrl: string | null = null;
+                const isZodiacLottery = matchedDef?.requiresZodiac || lot.officialName.toLowerCase().includes('lagna');
+                if (isZodiacLottery) {
+                  const imgMatches = [...r.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
+                  for (const m of imgMatches) {
+                    const src = m[1];
+                    const match = identifyZodiac(src);
+                    if (match) {
+                      zodiacDetails = match;
+                      zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
+                      break;
                     }
                   }
                 }
 
-                const numbers = [...ulContent.matchAll(/<h6[^>]*class="[^"]*number_circle[^"]*"[^>]*>([\s\S]*?)<\/h6>/gi)]
-                  .map(m => m[1].trim());
-                const numbers = [...ulContent.matchAll(/<h6[^>]*class="[^"]*number_circle[^"]*"[^>]*>([\s\S]*?)<\/h6>/gi)]
-                  .map(m => m[1].trim());
-
-                let superNumber: string | null = null;
-                let regularNumbers = [...numbers];
                 let superNumber: string | null = null;
                 let regularNumbers = [...numbers];
 
-                // Track special promotional draw image without blocking synchronous HTML parse
-                const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(currPart) : null;
-                // Track special promotional draw image without blocking synchronous HTML parse
-                const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(currPart) : null;
+                const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(r) : null;
 
-                if (officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
+                if (lot.officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
                   superNumber = regularNumbers[2];
                   regularNumbers = [regularNumbers[0], regularNumbers[1]];
-                } else if (officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
-                  superNumber = regularNumbers[4];
-                  regularNumbers = regularNumbers.slice(0, 4);
-                }
-                if (officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
-                  superNumber = regularNumbers[2];
-                  regularNumbers = [regularNumbers[0], regularNumbers[1]];
-                } else if (officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
+                } else if (lot.officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
                   superNumber = regularNumbers[4];
                   regularNumbers = regularNumbers.slice(0, 4);
                 }
@@ -1063,779 +1013,496 @@ export async function fetchDlbOfficialResults(targetDate?: string): Promise<Offi
                       regularNumbers.slice(5, 9).join(''),
                     ];
                   }
-                  if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-                    if (regularNumbers.length === 4) {
-                      const d4 = regularNumbers.join('');
-                      regularNumbers = [d4.slice(2), d4.slice(1), d4];
-                    } else if (regularNumbers.length === 9) {
-                      regularNumbers = [
-                        regularNumbers.slice(0, 2).join(''),
-                        regularNumbers.slice(2, 5).join(''),
-                        regularNumbers.slice(5, 9).join(''),
-                      ];
-                    }
-
-                    lotteries.push({
-                      officialName,
-                      matchedLotteryId: matchedDef ? matchedDef.id : null,
-                      lotteryNameSi: matchedDef?.nameSi,
-                      lotteryNameEn: matchedDef?.nameEn,
-                      drawNo,
-                      drawDate,
-                      letter,
-                      zodiacEn: zodiacDetails?.en || null,
-                      zodiacSi: zodiacDetails?.si || null,
-                      zodiacSymbol: zodiacDetails?.symbol || null,
-                      zodiacImgUrl: zodiacImgUrl || null,
-                      zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-                      superNumber,
-                      numbers: regularNumbers,
-                      logoUrl: null,
-                      board: 'DLB',
-                      rawBlockPreview: ulContent.replace(/\s+/g, ' ').slice(0, 250),
-                      rawSpecialImgUrl,
-                    });
-                  }
-
-                  // Sequential OCR for special draw bonus numbers to avoid worker concurrency lock
-                  const runSequentialOcr = async () => {
-                    for (const l of lotteries) {
-                      if (l.rawSpecialImgUrl && l.matchedLotteryId) {
-                        try {
-                          const bonus = await extractSpecialNumberFromDlbImage(l.rawSpecialImgUrl, l.matchedLotteryId);
-                          if (bonus) {
-                            l.superNumber = bonus;
-                          }
-                        } catch (err) {
-                          console.warn(`[DLB Special OCR] Error for ${l.matchedLotteryId}:`, err);
-                        }
-                      }
-                    }
-                  };
-
-                  await Promise.race([
-                    runSequentialOcr(),
-                    new Promise((resolve) => setTimeout(resolve, 28000)),
-                  ]);
-
-                  return {
-                    success: true,
-                    sourceUrl: targetUrl,
-                    fetchedAt: new Date().toISOString(),
-                    drawDate: detectedDrawDate,
-                    totalLotteries: lotteries.length,
-                    matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
-                    lotteries,
-                    boards: ['DLB'],
-                    handshakeDetails: {
-                      responseTimeMs,
-                      htmlLength: html.length,
-                      notes: 'Direct HTTP extraction from dlb.lk/result/2/',
-                    },
-                  };
-                  homepageLotteries.push({
-                    officialName,
-                    matchedLotteryId: matchedDef ? matchedDef.id : null,
-                    lotteryNameSi: matchedDef?.nameSi,
-                    lotteryNameEn: matchedDef?.nameEn,
-                    drawNo,
-                    drawDate,
-                    letter,
-                    zodiacEn: zodiacDetails?.en || null,
-                    zodiacSi: zodiacDetails?.si || null,
-                    zodiacSymbol: zodiacDetails?.symbol || null,
-                    zodiacImgUrl: zodiacImgUrl || null,
-                    zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-                    superNumber,
-                    numbers: regularNumbers,
-                    logoUrl: null,
-                    board: 'DLB',
-                    rawBlockPreview: ulContent.replace(/\s+/g, ' ').slice(0, 250),
-                    rawSpecialImgUrl,
-                  });
                 }
 
-                // Step 2: Target date archive query for DLB lotteries via result/pagination_re
-                const dlbLotteriesPagination = [
-                  { officialName: 'Ada Kotipathi', dlbId: 11, id: 'ada_kotipathi' },
-                  { officialName: 'Shanida', dlbId: 1, id: 'shanida_wasana' },
-                  { officialName: 'Lagna Wasana', dlbId: 2, id: 'lagna_wasana' },
-                  { officialName: 'Supiri Dhana Sampatha', dlbId: 17, id: 'supiri_dhana_sampatha' },
-                  { officialName: 'Supiri Dhana Sampatha', dlbId: 17, id: 'dhana_sampatha' },
-                  { officialName: 'Super Ball', dlbId: 3, id: 'super_ball' },
-                  { officialName: 'Kapruka', dlbId: 12, id: 'kapruka' },
-                  { officialName: 'Waasi', dlbId: 19, id: 'waasi' },
-                  { officialName: 'Waasi', dlbId: 19, id: 'vasi' },
-                  { officialName: 'Sasiri', dlbId: 13, id: 'sasiri' },
-                  { officialName: 'Jaya Sampatha', dlbId: 18, id: 'jaya_sampatha' },
-                ];
-
-                const historicalPromises = dlbLotteriesPagination.map(async (lot): Promise<OfficialFetchedLottery | null> => {
-                  try {
-                    const pagRes = await fetch('https://www.dlb.lk/result/pagination_re', {
-                      method: 'POST',
-                      headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                        'X-Requested-With': 'XMLHttpRequest',
-                      },
-                      body: `pageId=0&resultID=&lotteryID=${lot.dlbId}&lastsegment=2`,
-                      cache: 'no-store',
-                      signal: AbortSignal.timeout(8000),
-                    });
-                    if (!pagRes.ok) return null;
-                    const pagHtml = await pagRes.text();
-                    const rows = pagHtml.split('<tr>').filter(r => r.trim());
-                    const foundDlbIds = new Set(homepageLotteries.map(l => l.matchedLotteryId).filter(Boolean));
-                    const missingDlbLots = targetIso ? dlbLotteriesPagination.filter(lot => !foundDlbIds.has(lot.id)) : [];
-
-                    for (const r of rows) {
-                      const dm = r.match(/(\d+)\s*\|\s*([^<]+)/);
-                      if (dm) {
-                        const drawNo = dm[1].trim();
-                        const rawDate = dm[2].trim();
-                        if (parseToIsoDate(rawDate) === targetIso) {
-                          const matchedDef = STANDARD_LOTTERIES.find(d => d.id === lot.id) || findMatchingLottery(lot.officialName, 'DLB');
-                          let archivedLotteries: OfficialFetchedLottery[] = [];
-                          if (missingDlbLots.length > 0) {
-                            // Step 2: Hybrid archive query ONLY for DLB lotteries missing from homepage for targetIso
-                            const historicalPromises = missingDlbLots.map(async (lot): Promise<OfficialFetchedLottery | null> => {
-                              try {
-                                const pagRes = await fetchWithRetry('https://www.dlb.lk/result/pagination_re', {
-                                  method: 'POST',
-                                  headers: {
-                                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                                    'X-Requested-With': 'XMLHttpRequest',
-                                  },
-                                  body: `pageId=0&resultID=&lotteryID=${lot.dlbId}&lastsegment=2`,
-                                  cache: 'no-store',
-                                }, 12000, 1);
-                                if (!pagRes.ok) return null;
-                                const pagHtml = await pagRes.text();
-                                const rows = pagHtml.split('<tr>').filter(r => r.trim());
-
-                                const letter = r.match(/<li[^>]*class="[^"]*res_eng_letter[^"]*"[^>]*>([\s\S]*?)<\/li>/i)?.[1]?.trim() || null;
-                                const numbers = [...r.matchAll(/<li[^>]*class="[^"]*res_number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
-                                  .map(m => m[1].trim())
-                                  .filter(n => n.length > 0);
-                                for (const r of rows) {
-                                  const dm = r.match(/(\d+)\s*\|\s*([^<]+)/);
-                                  if (dm) {
-                                    const drawNo = dm[1].trim();
-                                    const rawDate = dm[2].trim();
-                                    if (parseToIsoDate(rawDate) === targetIso) {
-                                      const matchedDef = STANDARD_LOTTERIES.find(d => d.id === lot.id) || findMatchingLottery(lot.officialName, 'DLB');
-
-                                      let zodiacDetails: ZodiacMatchInfo | null = null;
-                                      let zodiacImgUrl: string | null = null;
-                                      const isZodiacLottery = matchedDef?.requiresZodiac || lot.officialName.toLowerCase().includes('lagna');
-                                      if (isZodiacLottery) {
-                                        const imgMatches = [...r.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
-                                        for (const m of imgMatches) {
-                                          const src = m[1];
-                                          const match = identifyZodiac(src);
-                                          if (match) {
-                                            zodiacDetails = match;
-                                            zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
-                                            break;
-                                            const letter = r.match(/<li[^>]*class="[^"]*res_eng_letter[^"]*"[^>]*>([\s\S]*?)<\/li>/i)?.[1]?.trim() || null;
-                                            const numbers = [...r.matchAll(/<li[^>]*class="[^"]*res_number[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)]
-                                              .map(m => m[1].trim())
-                                              .filter(n => n.length > 0);
-
-                                            let zodiacDetails: ZodiacMatchInfo | null = null;
-                                            let zodiacImgUrl: string | null = null;
-                                            const isZodiacLottery = matchedDef?.requiresZodiac || lot.officialName.toLowerCase().includes('lagna');
-                                            if (isZodiacLottery) {
-                                              const imgMatches = [...r.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)];
-                                              for (const m of imgMatches) {
-                                                const src = m[1];
-                                                const match = identifyZodiac(src);
-                                                if (match) {
-                                                  zodiacDetails = match;
-                                                  zodiacImgUrl = src.startsWith('http') ? src : `https://www.dlb.lk/${src.replace(/^\//, '')}`;
-                                                  break;
-                                                }
-                                              }
-                                            }
-                                          }
-
-                                          let superNumber: string | null = null;
-                                          let regularNumbers = [...numbers];
-                                          let superNumber: string | null = null;
-                                          let regularNumbers = [...numbers];
-
-                                          const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(r) : null;
-                                          const rawSpecialImgUrl = matchedDef?.id ? extractDlbSpecialImgUrl(r) : null;
-
-                                          if (lot.officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
-                                            superNumber = regularNumbers[2];
-                                            regularNumbers = [regularNumbers[0], regularNumbers[1]];
-                                          } else if (lot.officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
-                                            superNumber = regularNumbers[4];
-                                            regularNumbers = regularNumbers.slice(0, 4);
-                                          }
-                                          if (lot.officialName.toLowerCase().includes('waasi') && regularNumbers.length === 3) {
-                                            superNumber = regularNumbers[2];
-                                            regularNumbers = [regularNumbers[0], regularNumbers[1]];
-                                          } else if (lot.officialName.toLowerCase().includes('kapruka') && regularNumbers.length === 5) {
-                                            superNumber = regularNumbers[4];
-                                            regularNumbers = regularNumbers.slice(0, 4);
-                                          }
-
-                                          if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-                                            if (regularNumbers.length === 4) {
-                                              const d4 = regularNumbers.join('');
-                                              regularNumbers = [d4.slice(2), d4.slice(1), d4];
-                                            } else if (regularNumbers.length === 9) {
-                                              regularNumbers = [
-                                                regularNumbers.slice(0, 2).join(''),
-                                                regularNumbers.slice(2, 5).join(''),
-                                                regularNumbers.slice(5, 9).join(''),
-                                              ];
-                                              if (matchedDef?.isTieredDigits || matchedDef?.fieldType === 'tiered_digits_letter') {
-                                                if (regularNumbers.length === 4) {
-                                                  const d4 = regularNumbers.join('');
-                                                  regularNumbers = [d4.slice(2), d4.slice(1), d4];
-                                                } else if (regularNumbers.length === 9) {
-                                                  regularNumbers = [
-                                                    regularNumbers.slice(0, 2).join(''),
-                                                    regularNumbers.slice(2, 5).join(''),
-                                                    regularNumbers.slice(5, 9).join(''),
-                                                  ];
-                                                }
-                                              }
-
-                                              return {
-                                                officialName: lot.officialName,
-                                                matchedLotteryId: matchedDef ? matchedDef.id : lot.id,
-                                                lotteryNameSi: matchedDef?.nameSi,
-                                                lotteryNameEn: matchedDef?.nameEn,
-                                                drawNo,
-                                                drawDate: rawDate,
-                                                letter,
-                                                zodiacEn: zodiacDetails?.en || null,
-                                                zodiacSi: zodiacDetails?.si || null,
-                                                zodiacSymbol: zodiacDetails?.symbol || null,
-                                                zodiacImgUrl: zodiacImgUrl || null,
-                                                zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-                                                superNumber,
-                                                numbers: regularNumbers,
-                                                logoUrl: null,
-                                                board: 'DLB' as BoardType,
-                                                rawBlockPreview: r.slice(0, 200),
-                                                rawSpecialImgUrl,
-                                              };
-                                            }
-
-                                            return {
-                                              officialName: lot.officialName,
-                                              matchedLotteryId: matchedDef ? matchedDef.id : lot.id,
-                                              lotteryNameSi: matchedDef?.nameSi,
-                                              lotteryNameEn: matchedDef?.nameEn,
-                                              drawNo,
-                                              drawDate: rawDate,
-                                              letter,
-                                              zodiacEn: zodiacDetails?.en || null,
-                                              zodiacSi: zodiacDetails?.si || null,
-                                              zodiacSymbol: zodiacDetails?.symbol || null,
-                                              zodiacImgUrl: zodiacImgUrl || null,
-                                              zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
-                                              superNumber,
-                                              numbers: regularNumbers,
-                                              logoUrl: null,
-                                              board: 'DLB' as BoardType,
-                                              rawBlockPreview: r.slice(0, 200),
-                                              rawSpecialImgUrl,
-                                            };
-                                          }
-                                        }
-                                        return null;
-                                      } catch (err) {
-                                        console.warn(`[DLB Fetcher] Failed historical fetch for ${lot.officialName}:`, err);
-                                        return null;
-                                      }
-                                      return null;
-                                    } catch (err) {
-                                      console.warn(`[DLB Fetcher] Failed historical fetch for ${lot.officialName}:`, err);
-                                      return null;
-                                    }
-                                  });
-                          });
-
-                const settled = await Promise.all(historicalPromises);
-                const lotteries: OfficialFetchedLottery[] = settled.filter((item): item is OfficialFetchedLottery => item !== null);
-                const settled = await Promise.all(historicalPromises);
-                archivedLotteries = settled.filter((item): item is OfficialFetchedLottery => item !== null);
-              }
-
-              // Sequential OCR for historical matches to avoid worker concurrency lock
-              const runSequentialOcrHistorical = async () => {
-                const lotteries: OfficialFetchedLottery[] = [...homepageLotteries, ...archivedLotteries];
-
-                // Sequential OCR for special draw bonus numbers across all matched DLB lotteries
-                const runSequentialOcr = async () => {
-                  for (const l of lotteries) {
-                    if (l.rawSpecialImgUrl && l.matchedLotteryId) {
-                      try {
-                        const bonus = await extractSpecialNumberFromDlbImage(l.rawSpecialImgUrl, l.matchedLotteryId);
-                        if (bonus) {
-                          l.superNumber = bonus;
-                        }
-                      } catch (err) {
-                        console.warn(`[DLB Special OCR Historical] Error for ${l.matchedLotteryId}:`, err);
-                        console.warn(`[DLB Special OCR] Error for ${l.matchedLotteryId}:`, err);
-                      }
-                    }
-                  }
-                };
-
-                await Promise.race([
-                  runSequentialOcrHistorical(),
-                  new Promise((resolve) => setTimeout(resolve, 28000)),
-                  runSequentialOcr(),
-                  new Promise((resolve) => setTimeout(resolve, 25000)),
-                ]);
-
                 return {
-                  success: lotteries.length > 0,
-                  sourceUrl: targetUrl,
-                  fetchedAt: new Date().toISOString(),
-                  drawDate: targetDate || homepageDrawDate,
-                  drawDate: lotteries[0]?.drawDate || targetDate || homepageDrawDate,
-                  totalLotteries: lotteries.length,
-                  matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
-                  lotteries,
-                  boards: ['DLB'],
-                  handshakeDetails: {
-                    responseTimeMs: Date.now() - startTime,
-                    htmlLength: html.length,
-                    notes: `Date-specific archive lookup for ${targetDate}`,
-                    notes: targetIso
-                      ? `Hybrid DLB lookup for ${targetDate}: ${homepageLotteries.length} homepage, ${archivedLotteries.length} archive`
-                      : 'Direct HTTP extraction from dlb.lk/result/2/',
-                  },
-                };
-              } catch (error: any) {
-                console.error('Error fetching DLB results:', error);
-                return {
-                  success: false,
-                  sourceUrl: targetUrl,
-                  fetchedAt: new Date().toISOString(),
-                  drawDate: null,
-                  totalLotteries: 0,
-                  matchedCount: 0,
-                  lotteries: [],
-                  error: error.message || 'Unknown network or parsing error on DLB',
+                  officialName: lot.officialName,
+                  matchedLotteryId: matchedDef ? matchedDef.id : lot.id,
+                  lotteryNameSi: matchedDef?.nameSi,
+                  lotteryNameEn: matchedDef?.nameEn,
+                  drawNo,
+                  drawDate: rawDate,
+                  letter,
+                  zodiacEn: zodiacDetails?.en || null,
+                  zodiacSi: zodiacDetails?.si || null,
+                  zodiacSymbol: zodiacDetails?.symbol || null,
+                  zodiacImgUrl: zodiacImgUrl || null,
+                  zodiacIconPath: zodiacDetails?.iconPath || (zodiacDetails?.si ? ZODIAC_PATH_MAP[zodiacDetails.si] : null),
+                  superNumber,
+                  numbers: regularNumbers,
+                  logoUrl: null,
+                  board: 'DLB' as BoardType,
+                  rawBlockPreview: r.slice(0, 200),
+                  rawSpecialImgUrl,
                 };
               }
             }
+          }
+          return null;
+        } catch (err) {
+          console.warn(`[DLB Fetcher] Failed historical fetch for ${lot.officialName}:`, err);
+          return null;
+        }
+      });
 
-            /**
-             * Fetch both NLB and DLB concurrently to provide 100% full coverage (18 lotteries)
-             * Supports targeting a specific date (live or archive).
-             * Enforces resilient 12s per-board cutoff so one slow board never blocks the other.
-             */
-            export async function fetchAllOfficialResults(targetDate?: string): Promise<OfficialFetchResponse> {
-              const startTime = Date.now();
+      const settled = await Promise.all(historicalPromises);
+      archivedLotteries = settled.filter((item): item is OfficialFetchedLottery => item !== null);
+    }
 
-              const safeBoardFetch = (fetcher: () => Promise<OfficialFetchResponse>, boardName: BoardType) => {
-                return Promise.race([
-                  fetcher(),
-                  new Promise<OfficialFetchResponse>((resolve) =>
-                    setTimeout(() => {
-                      console.warn(`[Official Lottery Fetcher] ${boardName} exceeded 25s safety limit, continuing with available data.`);
-                      console.warn(`[Official Lottery Fetcher] ${boardName} exceeded 50s safety limit, continuing with available data.`);
-                      resolve({
-                        success: false,
-                        sourceUrl: boardName === 'NLB' ? 'https://www.nlb.lk/results' : 'https://www.dlb.lk/result/2/',
-                        fetchedAt: new Date().toISOString(),
-                        drawDate: null,
-                        totalLotteries: 0,
-                        matchedCount: 0,
-                        lotteries: [],
-                        boards: [boardName],
-                        error: `${boardName} portal response timed out after 25s`,
-                        error: `${boardName} portal response timed out after 50s`,
-                      });
-                    }, 25000)
+    const lotteries: OfficialFetchedLottery[] = [...homepageLotteries, ...archivedLotteries];
+
+    // Sequential OCR for special draw bonus numbers across all matched DLB lotteries
+    const runSequentialOcr = async () => {
+      for (const l of lotteries) {
+        if (l.rawSpecialImgUrl && l.matchedLotteryId) {
+          try {
+            const bonus = await extractSpecialNumberFromDlbImage(l.rawSpecialImgUrl, l.matchedLotteryId);
+            if (bonus) {
+              l.superNumber = bonus;
+            }
+          } catch (err) {
+            console.warn(`[DLB Special OCR] Error for ${l.matchedLotteryId}:`, err);
+          }
+        }
+      }
+    };
+
+    await Promise.race([
+      runSequentialOcr(),
+      new Promise((resolve) => setTimeout(resolve, 28000)),
+    ]);
+
+    return {
+      success: lotteries.length > 0,
+      sourceUrl: targetUrl,
+      fetchedAt: new Date().toISOString(),
+      drawDate: lotteries[0]?.drawDate || targetDate || homepageDrawDate,
+      totalLotteries: lotteries.length,
+      matchedCount: lotteries.filter(l => !!l.matchedLotteryId).length,
+      lotteries,
+      boards: ['DLB'],
+      handshakeDetails: {
+        responseTimeMs,
+        htmlLength: html.length,
+        notes: targetIso
+          ? `Hybrid DLB lookup for ${targetDate}: ${homepageLotteries.length} homepage, ${archivedLotteries.length} archive`
+          : 'Direct HTTP extraction from dlb.lk/result/2/',
+      },
+    };
+  } catch (error: any) {
+    console.error('Error fetching DLB results:', error);
+    return {
+      success: false,
+      sourceUrl: targetUrl,
+      fetchedAt: new Date().toISOString(),
+      drawDate: null,
+      totalLotteries: 0,
+      matchedCount: 0,
+      lotteries: [],
+      error: error.message || 'Unknown network or parsing error on DLB',
+    };
+  }
+}
+
+/**
+ * Fetch both NLB and DLB concurrently to provide 100% full coverage (18 lotteries)
+ * Supports targeting a specific date (live or archive).
+ * Enforces resilient 50s per-board cutoff so one slow board never blocks the other.
+ */
+export async function fetchAllOfficialResults(targetDate?: string): Promise<OfficialFetchResponse> {
+  const startTime = Date.now();
+
+  const safeBoardFetch = (fetcher: () => Promise<OfficialFetchResponse>, boardName: BoardType) => {
+    return Promise.race([
+      fetcher(),
+      new Promise<OfficialFetchResponse>((resolve) =>
+        setTimeout(() => {
+          console.warn(`[Official Lottery Fetcher] ${boardName} exceeded 50s safety limit, continuing with available data.`);
+          resolve({
+            success: false,
+            sourceUrl: boardName === 'NLB' ? 'https://www.nlb.lk/results' : 'https://www.dlb.lk/result/2/',
+            fetchedAt: new Date().toISOString(),
+            drawDate: null,
+            totalLotteries: 0,
+            matchedCount: 0,
+            lotteries: [],
+            boards: [boardName],
+            error: `${boardName} portal response timed out after 50s`,
+          });
         }, 50000)
       )
     ]);
-            };
+  };
 
-            const [nlbResult, dlbResult] = await Promise.allSettled([
-              safeBoardFetch(() => fetchNlbOfficialResults(targetDate), 'NLB'),
-              safeBoardFetch(() => fetchDlbOfficialResults(targetDate), 'DLB'),
-            ]);
+  const [nlbResult, dlbResult] = await Promise.allSettled([
+    safeBoardFetch(() => fetchNlbOfficialResults(targetDate), 'NLB'),
+    safeBoardFetch(() => fetchDlbOfficialResults(targetDate), 'DLB'),
+  ]);
 
-            const nlb = nlbResult.status === 'fulfilled' ? nlbResult.value : null;
-            const dlb = dlbResult.status === 'fulfilled' ? dlbResult.value : null;
+  const nlb = nlbResult.status === 'fulfilled' ? nlbResult.value : null;
+  const dlb = dlbResult.status === 'fulfilled' ? dlbResult.value : null;
 
-            const combinedLotteries: OfficialFetchedLottery[] = [];
-            if (nlb?.lotteries) combinedLotteries.push(...nlb.lotteries);
-            if (dlb?.lotteries) combinedLotteries.push(...dlb.lotteries);
+  const combinedLotteries: OfficialFetchedLottery[] = [];
+  if (nlb?.lotteries) combinedLotteries.push(...nlb.lotteries);
+  if (dlb?.lotteries) combinedLotteries.push(...dlb.lotteries);
 
-            // If a targetDate was requested, ensure lotteries belong to targetDate
-            const targetIso = targetDate ? parseToIsoDate(targetDate) : null;
-            const filteredLotteries = targetIso
-              ? combinedLotteries.filter(l => parseToIsoDate(l.drawDate) === targetIso)
-              : combinedLotteries;
+  // If a targetDate was requested, ensure lotteries belong to targetDate
+  const targetIso = targetDate ? parseToIsoDate(targetDate) : null;
+  const filteredLotteries = targetIso
+    ? combinedLotteries.filter(l => parseToIsoDate(l.drawDate) === targetIso)
+    : combinedLotteries;
 
-            const matchedCount = filteredLotteries.filter(l => !!l.matchedLotteryId).length;
-            const drawDate = targetDate || nlb?.drawDate || dlb?.drawDate || null;
+  const matchedCount = filteredLotteries.filter(l => !!l.matchedLotteryId).length;
+  const drawDate = targetDate || nlb?.drawDate || dlb?.drawDate || null;
 
-            return {
-              success: filteredLotteries.length > 0,
-              sourceUrl: 'https://www.nlb.lk/results & https://www.dlb.lk/result/2/',
-              fetchedAt: new Date().toISOString(),
-              drawDate,
-              totalLotteries: filteredLotteries.length,
-              matchedCount,
-              lotteries: filteredLotteries,
-              boards: ['NLB', 'DLB'],
-              handshakeDetails: {
-                responseTimeMs: Date.now() - startTime,
-                htmlLength: (nlb?.handshakeDetails?.htmlLength || 0) + (dlb?.handshakeDetails?.htmlLength || 0),
-                notes: `Combined NLB (${nlb?.lotteries.length || 0}) and DLB (${dlb?.lotteries.length || 0}) for ${targetDate || 'latest'}`,
-              },
-            };
-          }
+  return {
+    success: filteredLotteries.length > 0,
+    sourceUrl: 'https://www.nlb.lk/results & https://www.dlb.lk/result/2/',
+    fetchedAt: new Date().toISOString(),
+    drawDate,
+    totalLotteries: filteredLotteries.length,
+    matchedCount,
+    lotteries: filteredLotteries,
+    boards: ['NLB', 'DLB'],
+    handshakeDetails: {
+      responseTimeMs: Date.now() - startTime,
+      htmlLength: (nlb?.handshakeDetails?.htmlLength || 0) + (dlb?.handshakeDetails?.htmlLength || 0),
+      notes: `Combined NLB (${nlb?.lotteries.length || 0}) and DLB (${dlb?.lotteries.length || 0}) for ${targetDate || 'latest'}`,
+    },
+  };
+}
 
-          /**
-           * Converts fetched official lotteries into standard LotteryResultItem rows for daily sheets
-           * with full security validation and overlap prevention.
-           */
-          export function convertOfficialToSheetRows(fetchedLotteries: OfficialFetchedLottery[]): LotteryResultItem[] {
-            return fetchedLotteries.map(item => {
-              const matchedDef = STANDARD_LOTTERIES.find(d => d.id === item.matchedLotteryId) ||
-                findMatchingLottery(item.officialName, item.board);
+/**
+ * Converts fetched official lotteries into standard LotteryResultItem rows for daily sheets
+ * with full security validation and overlap prevention.
+ */
+export function convertOfficialToSheetRows(fetchedLotteries: OfficialFetchedLottery[]): LotteryResultItem[] {
+  return fetchedLotteries.map(item => {
+    const matchedDef = STANDARD_LOTTERIES.find(d => d.id === item.matchedLotteryId) ||
+      findMatchingLottery(item.officialName, item.board);
 
-              if (matchedDef) {
-                const isBoxedSuper = matchedDef.id === 'mega_power' || matchedDef.id === 'kapruka' || matchedDef.id === 'vasi';
-                const promoBonus = item.promotions?.map(p => p.number).join(' / ') || undefined;
-                const officialBonus = isBoxedSuper ? promoBonus : (item.superNumber || promoBonus || undefined);
-                return secureFormatLotteryItem({
-                  lotteryId: matchedDef.id,
-                  drawNo: item.drawNo,
-                  letter: item.letter || undefined,
-                  zodiac: item.zodiacSi || item.zodiacEn || undefined,
-                  numbers: item.numbers,
-                  superNumber: item.superNumber || undefined,
-                  bonusNumber: (matchedDef.hasBonusNumber || !!officialBonus) ? officialBonus : undefined,
-                  promotions: item.promotions,
-                  isNoDraw: false,
-                  isCheckedAgainstSource: true,
-                  officialVerified: true,
-                  officialDrawNo: item.drawNo,
-                  officialMatchedAt: new Date().toISOString(),
-                }, matchedDef);
-              }
+    if (matchedDef) {
+      const isBoxedSuper = matchedDef.id === 'mega_power' || matchedDef.id === 'kapruka' || matchedDef.id === 'vasi';
+      const promoBonus = item.promotions?.map(p => p.number).join(' / ') || undefined;
+      const officialBonus = isBoxedSuper ? promoBonus : (item.superNumber || promoBonus || undefined);
+      return secureFormatLotteryItem({
+        lotteryId: matchedDef.id,
+        drawNo: item.drawNo,
+        letter: item.letter || undefined,
+        zodiac: item.zodiacSi || item.zodiacEn || undefined,
+        numbers: item.numbers,
+        superNumber: item.superNumber || undefined,
+        bonusNumber: (matchedDef.hasBonusNumber || !!officialBonus) ? officialBonus : undefined,
+        promotions: item.promotions,
+        isNoDraw: false,
+        isCheckedAgainstSource: true,
+        officialVerified: true,
+        officialDrawNo: item.drawNo,
+        officialMatchedAt: new Date().toISOString(),
+      }, matchedDef);
+    }
 
-              return {
-                lotteryId: item.matchedLotteryId || item.officialName.toLowerCase().replace(/[^a-z0-9]/g, '_'),
-                drawNo: item.drawNo,
-                letter: item.letter || undefined,
-                zodiac: item.zodiacSi || undefined,
-                numbers: item.numbers,
-                bonusNumber: undefined,
-                isNoDraw: false,
-                isCheckedAgainstSource: true,
-                officialVerified: true,
-                officialDrawNo: item.drawNo,
-              } as LotteryResultItem;
-            });
-          }
-
-
-          /**
-           * Normalizes Sinhala Zodiac signs to match canonical names
-           */
-          function normalizeZodiacSi(val?: string | null): string {
-            if (!val) return '';
-            const clean = val.replace(/[\s\t\r\n\u0000]/g, '').trim();
-            if (clean.includes('කන්‍යා') || clean.includes('කනා') || clean.includes('කන') || clean.toLowerCase().includes('virgo')) {
-              return 'කන්‍යා';
-            }
-            const match = ZODIAC_SIGNS.find(z => z.si === clean || z.en.toLowerCase() === clean.toLowerCase());
-            return match ? match.si : clean;
-          }
-
-          /**
-           * Compares an array of daily sheet lotteries against live official government lotteries from NLB & DLB
-           */
-          export function compareSheetWithOfficial(
-            sheetLotteries: LotteryResultItem[],
-            officialLotteries: OfficialFetchedLottery[]
-          ): OfficialVerificationSummary {
-            const results: OfficialLotteryMatchResult[] = [];
-            let matchedCount = 0;
-            let discrepancyCount = 0;
-            let notFoundCount = 0;
-
-            for (const def of STANDARD_LOTTERIES) {
-              const sheetItem = sheetLotteries.find(l => l.lotteryId === def.id) || {
-                lotteryId: def.id,
-                drawNo: '',
-                numbers: [],
-                isNoDraw: false,
-                isCheckedAgainstSource: false,
-              };
-
-              const officialItem = officialLotteries.find(o => o.matchedLotteryId === def.id)
-                || officialLotteries.find(o => {
-                  const normO = normalizeName(o.officialName);
-                  return normO === normalizeName(def.nameEn) || def.aliases.some(a => normalizeName(a) === normO);
-                });
-
-              if (!officialItem) {
-                notFoundCount++;
-                results.push({
-                  lotteryId: def.id,
-                  nameSi: def.nameSi,
-                  nameEn: def.nameEn,
-                  board: def.board,
-                  officialFound: false,
-                  status: 'not_found',
-                  drawNoMatch: false,
-                  numbersMatch: false,
-                  letterMatch: false,
-                  zodiacMatch: false,
-                  bonusMatch: false,
-                  sheetValues: {
-                    drawNo: sheetItem.drawNo || '',
-                    letter: sheetItem.letter,
-                    zodiac: sheetItem.zodiac,
-                    numbers: sheetItem.numbers || [],
-                    bonusNumber: sheetItem.bonusNumber,
-                    isNoDraw: !!sheetItem.isNoDraw,
-                  },
-                  discrepancies: ['Not found in live results from official government portal for this date'],
-                });
-                continue;
-              }
-
-              const discrepancies: string[] = [];
-              let drawNoMatch = true;
-              let letterMatch = true;
-              let zodiacMatch = true;
-              let numbersMatch = true;
-              let bonusMatch = true;
-
-              // 1. Draw Number check (tolerant of leading zeroes e.g. 0906 vs 906, 0007 vs 7)
-              const normSheetDraw = (sheetItem.drawNo || '').replace(/\D/g, '').replace(/^0+/, '') || '0';
-              const normOfficialDraw = (officialItem.drawNo || '').replace(/\D/g, '').replace(/^0+/, '') || '0';
-              if (normSheetDraw !== normOfficialDraw) {
-                drawNoMatch = false;
-                discrepancies.push(`Draw No: Sheet has "${sheetItem.drawNo}", Official has "${officialItem.drawNo}"`);
-              }
-
-              // 2. Letter check
-              if (def.requiresLetter) {
-                const sheetLetter = (sheetItem.letter || '').trim().toUpperCase();
-                const officialLetter = (officialItem.letter || '').trim().toUpperCase();
-                if (sheetLetter !== officialLetter) {
-                  letterMatch = false;
-                  discrepancies.push(`Letter: Sheet has "${sheetItem.letter || ''}", Official has "${officialItem.letter || ''}"`);
-                }
-              }
-
-              // 3. Zodiac check
-              if (def.requiresZodiac) {
-                const normSheetZodiac = normalizeZodiacSi(sheetItem.zodiac);
-                const normOfficialZodiac = normalizeZodiacSi(officialItem.zodiacSi || officialItem.zodiacEn);
-                if (normSheetZodiac !== normOfficialZodiac) {
-                  zodiacMatch = false;
-                  discrepancies.push(`Zodiac: Sheet has "${sheetItem.zodiac || ''}", Official has "${officialItem.zodiacSi || officialItem.zodiacEn || ''}"`);
-                }
-              }
-
-              // 4. Numbers check
-              const sheetNums = sheetItem.numbers || [];
-              const officialNums = officialItem.numbers || [];
-
-              if (def.isTieredDigits) {
-                // Ada Sampatha / Jaya Sampatha
-                // "one row mean 1 number" -> e.g. ["55", "855", "4855"]
-                const normalizeTiered = (arr: string[]): string[] => {
-                  if (arr.length === 9) {
-                    return [arr.slice(0, 2).join(''), arr.slice(2, 5).join(''), arr.slice(5, 9).join('')];
-                  }
-                  if (arr.length === 4) {
-                    const d4 = arr.join('');
-                    return [d4.slice(2), d4.slice(1), d4];
-                  }
-                  return arr;
-                };
-
-                const normS = normalizeTiered(sheetNums);
-                const normO = normalizeTiered(officialNums);
-
-                if (normS.join('/') !== normO.join('/')) {
-                  numbersMatch = false;
-                  discrepancies.push(`Tiered digits mismatch: Sheet has [${normS.join(' / ')}], Official has [${normO.join(' / ')}]`);
-                }
-              } else if (def.fieldType === 'letter_and_digits') {
-                // Single-digit stream (e.g. Mahajana Sampatha 6 digits, Ayubo 4 digits, NLB Jaya 4 digits, Dhana Sampatha 6 digits)
-                const sheetDigits = sheetNums.join('').replace(/\D/g, '');
-                const officialDigits = officialNums.join('').replace(/\D/g, '');
-                if (sheetDigits !== officialDigits) {
-                  numbersMatch = false;
-                  discrepancies.push(`Digits mismatch: Sheet has "${sheetDigits}", Official has "${officialDigits}"`);
-                }
-              } else if (def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi') {
-                // Lotteries with a special boxed/super ball that may be stored in numbers or bonusNumber
-                const toUniqueSortedInts = (nums: string[], bonus?: string | null) => {
-                  const set = new Set<number>();
-                  for (const n of nums) {
-                    const val = parseInt(n, 10);
-                    if (!isNaN(val)) set.add(val);
-                  }
-                  if (bonus) {
-                    const val = parseInt(bonus, 10);
-                    if (!isNaN(val)) set.add(val);
-                  }
-                  return Array.from(set).sort((a, b) => a - b);
-                };
-
-                const normS = toUniqueSortedInts(sheetNums, sheetItem.bonusNumber);
-                const normO = toUniqueSortedInts(officialNums, officialItem.superNumber);
-
-                if (normS.length !== normO.length || !normS.every((val, i) => val === normO[i])) {
-                  numbersMatch = false;
-                  discrepancies.push(`Numbers mismatch: Sheet has [${normS.join(', ')}], Official has [${normO.join(', ')}]`);
-                }
-              } else {
-                // Standard regular 4 numbers or 3 numbers (Sasiri, Suba Dawasak)
-                const normS = sheetNums.map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-                const normO = officialNums.map(n => parseInt(n, 10)).filter(n => !isNaN(n));
-                if (normS.length !== normO.length || !normS.every((val, i) => val === normO[i])) {
-                  numbersMatch = false;
-                  discrepancies.push(`Numbers mismatch: Sheet has [${sheetNums.join(', ')}], Official has [${officialNums.join(', ')}]`);
-                }
-              }
-
-              // 5. Bonus / Promotional Number check (applies whenever def.hasBonusNumber OR official portal provides promotional/bonus numbers)
-              const isBoxedSuper = def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi';
-              const promoBonusStr = officialItem.promotions?.map(p => p.number).join(' / ') || undefined;
-              const officialExtraBonus = isBoxedSuper ? promoBonusStr : (officialItem.superNumber || promoBonusStr);
-
-              if ((def.hasBonusNumber && !isBoxedSuper) || officialExtraBonus) {
-                if (officialExtraBonus) {
-                  const normBonus = (b?: string) => (b || '').replace(/[^\d/]/g, '').split('/').map(p => p.trim().replace(/^0+/, '') || '0').filter(Boolean).join('/');
-                  const cleanSheetBonus = normBonus(sheetItem.bonusNumber);
-                  const cleanOfficialBonus = normBonus(officialExtraBonus);
-                  if (!cleanSheetBonus && cleanOfficialBonus) {
-                    bonusMatch = false;
-                    discrepancies.push(`Official has Promotional / Bonus "${officialExtraBonus}"`);
-                  } else if (cleanSheetBonus && cleanOfficialBonus && cleanSheetBonus !== cleanOfficialBonus) {
-                    bonusMatch = false;
-                    discrepancies.push(`Bonus No: Sheet has "${sheetItem.bonusNumber}", Official has "${officialExtraBonus}"`);
-                  }
-                }
-              }
-
-              const isMatch = drawNoMatch && letterMatch && zodiacMatch && numbersMatch && bonusMatch;
-
-              if (isMatch) {
-                matchedCount++;
-              } else {
-                discrepancyCount++;
-              }
-
-              // Prepare suggested fix from official government result with strict security formatting
-              let suggestedFix: Partial<LotteryResultItem> | undefined;
-              if (!isMatch) {
-                const resolvedBonus = officialExtraBonus || (def.hasBonusNumber && !isBoxedSuper ? sheetItem.bonusNumber : undefined);
-                suggestedFix = secureFormatLotteryItem({
-                  lotteryId: def.id,
-                  drawNo: officialItem.drawNo || sheetItem.drawNo,
-                  letter: officialItem.letter || sheetItem.letter,
-                  zodiac: officialItem.zodiacSi || officialItem.zodiacEn || sheetItem.zodiac,
-                  numbers: officialNums,
-                  superNumber: officialItem.superNumber || undefined,
-                  bonusNumber: resolvedBonus,
-                  promotions: officialItem.promotions || sheetItem.promotions,
-                  isNoDraw: false,
-                  isCheckedAgainstSource: true,
-                  officialVerified: true,
-                  officialDrawNo: officialItem.drawNo,
-                  officialMatchedAt: new Date().toISOString(),
-                }, def);
-              }
+    return {
+      lotteryId: item.matchedLotteryId || item.officialName.toLowerCase().replace(/[^a-z0-9]/g, '_'),
+      drawNo: item.drawNo,
+      letter: item.letter || undefined,
+      zodiac: item.zodiacSi || undefined,
+      numbers: item.numbers,
+      bonusNumber: undefined,
+      isNoDraw: false,
+      isCheckedAgainstSource: true,
+      officialVerified: true,
+      officialDrawNo: item.drawNo,
+    } as LotteryResultItem;
+  });
+}
 
 
-              results.push({
-                lotteryId: def.id,
-                nameSi: def.nameSi,
-                nameEn: def.nameEn,
-                board: def.board,
-                officialFound: true,
-                status: isMatch ? 'match' : 'discrepancy',
-                drawNoMatch,
-                numbersMatch,
-                letterMatch,
-                zodiacMatch,
-                bonusMatch,
-                sheetValues: {
-                  drawNo: sheetItem.drawNo || '',
-                  letter: sheetItem.letter,
-                  zodiac: sheetItem.zodiac,
-                  numbers: sheetItem.numbers || [],
-                  bonusNumber: sheetItem.bonusNumber,
-                  isNoDraw: !!sheetItem.isNoDraw,
-                },
-                officialValues: {
-                  officialName: officialItem.officialName,
-                  drawNo: officialItem.drawNo,
-                  drawDate: officialItem.drawDate,
-                  letter: officialItem.letter,
-                  zodiacEn: officialItem.zodiacEn,
-                  zodiacSi: officialItem.zodiacSi,
-                  zodiacSymbol: officialItem.zodiacSymbol,
-                  zodiacImgUrl: officialItem.zodiacImgUrl,
-                  zodiacIconPath: officialItem.zodiacIconPath,
-                  numbers: officialItem.numbers,
-                  superNumber: officialItem.superNumber,
-                  board: officialItem.board,
-                },
-                discrepancies,
-                suggestedFix,
-              });
-            }
+/**
+ * Normalizes Sinhala Zodiac signs to match canonical names
+ */
+function normalizeZodiacSi(val?: string | null): string {
+  if (!val) return '';
+  const clean = val.replace(/[\s\t\r\n\u0000]/g, '').trim();
+  if (clean.includes('කන්‍යා') || clean.includes('කනා') || clean.includes('කන') || clean.toLowerCase().includes('virgo')) {
+    return 'කන්‍යා';
+  }
+  const match = ZODIAC_SIGNS.find(z => z.si === clean || z.en.toLowerCase() === clean.toLowerCase());
+  return match ? match.si : clean;
+}
 
-            const overallStatus = discrepancyCount === 0 && notFoundCount === 0
-              ? 'all_matched'
-              : discrepancyCount > 0
-                ? 'discrepancies_found'
-                : 'partial_found';
+/**
+ * Compares an array of daily sheet lotteries against live official government lotteries from NLB & DLB
+ */
+export function compareSheetWithOfficial(
+  sheetLotteries: LotteryResultItem[],
+  officialLotteries: OfficialFetchedLottery[]
+): OfficialVerificationSummary {
+  const results: OfficialLotteryMatchResult[] = [];
+  let matchedCount = 0;
+  let discrepancyCount = 0;
+  let notFoundCount = 0;
 
-            const summary = discrepancyCount === 0
-              ? `All ${matchedCount} lotteries 100% matched with official government portals (NLB & DLB Ground Truth).`
-              : `${discrepancyCount} discrepancy found between uploaded sheet and live official government results.`;
+  for (const def of STANDARD_LOTTERIES) {
+    const sheetItem = sheetLotteries.find(l => l.lotteryId === def.id) || {
+      lotteryId: def.id,
+      drawNo: '',
+      numbers: [],
+      isNoDraw: false,
+      isCheckedAgainstSource: false,
+    };
 
-            return {
-              timestamp: new Date().toISOString(),
-              fetchedAt: new Date().toISOString(),
-              drawDate: officialLotteries[0]?.drawDate || null,
-              totalLotteries: results.length,
-              matchedCount,
-              discrepancyCount,
-              notFoundCount,
-              overallStatus,
-              summary,
-              results,
-            };
-          }
+    const officialItem = officialLotteries.find(o => o.matchedLotteryId === def.id)
+      || officialLotteries.find(o => {
+        const normO = normalizeName(o.officialName);
+        return normO === normalizeName(def.nameEn) || def.aliases.some(a => normalizeName(a) === normO);
+      });
 
-          /**
-           * Convenience function to fetch official results live and run full verification against sheet
-           */
-          export async function verifySheetAgainstOfficialLive(sheetLotteries: LotteryResultItem[]): Promise<OfficialVerificationSummary> {
-            const officialRes = await fetchAllOfficialResults();
-            return compareSheetWithOfficial(sheetLotteries, officialRes.lotteries);
-          }
+    if (!officialItem) {
+      notFoundCount++;
+      results.push({
+        lotteryId: def.id,
+        nameSi: def.nameSi,
+        nameEn: def.nameEn,
+        board: def.board,
+        officialFound: false,
+        status: 'not_found',
+        drawNoMatch: false,
+        numbersMatch: false,
+        letterMatch: false,
+        zodiacMatch: false,
+        bonusMatch: false,
+        sheetValues: {
+          drawNo: sheetItem.drawNo || '',
+          letter: sheetItem.letter,
+          zodiac: sheetItem.zodiac,
+          numbers: sheetItem.numbers || [],
+          bonusNumber: sheetItem.bonusNumber,
+          isNoDraw: !!sheetItem.isNoDraw,
+        },
+        discrepancies: ['Not found in live results from official government portal for this date'],
+      });
+      continue;
+    }
+
+    const discrepancies: string[] = [];
+    let drawNoMatch = true;
+    let letterMatch = true;
+    let zodiacMatch = true;
+    let numbersMatch = true;
+    let bonusMatch = true;
+
+    // 1. Draw Number check (tolerant of leading zeroes e.g. 0906 vs 906, 0007 vs 7)
+    const normSheetDraw = (sheetItem.drawNo || '').replace(/\D/g, '').replace(/^0+/, '') || '0';
+    const normOfficialDraw = (officialItem.drawNo || '').replace(/\D/g, '').replace(/^0+/, '') || '0';
+    if (normSheetDraw !== normOfficialDraw) {
+      drawNoMatch = false;
+      discrepancies.push(`Draw No: Sheet has "${sheetItem.drawNo}", Official has "${officialItem.drawNo}"`);
+    }
+
+    // 2. Letter check
+    if (def.requiresLetter) {
+      const sheetLetter = (sheetItem.letter || '').trim().toUpperCase();
+      const officialLetter = (officialItem.letter || '').trim().toUpperCase();
+      if (sheetLetter !== officialLetter) {
+        letterMatch = false;
+        discrepancies.push(`Letter: Sheet has "${sheetItem.letter || ''}", Official has "${officialItem.letter || ''}"`);
+      }
+    }
+
+    // 3. Zodiac check
+    if (def.requiresZodiac) {
+      const normSheetZodiac = normalizeZodiacSi(sheetItem.zodiac);
+      const normOfficialZodiac = normalizeZodiacSi(officialItem.zodiacSi || officialItem.zodiacEn);
+      if (normSheetZodiac !== normOfficialZodiac) {
+        zodiacMatch = false;
+        discrepancies.push(`Zodiac: Sheet has "${sheetItem.zodiac || ''}", Official has "${officialItem.zodiacSi || officialItem.zodiacEn || ''}"`);
+      }
+    }
+
+    // 4. Numbers check
+    const sheetNums = sheetItem.numbers || [];
+    const officialNums = officialItem.numbers || [];
+
+    if (def.isTieredDigits) {
+      // Ada Sampatha / Jaya Sampatha
+      // "one row mean 1 number" -> e.g. ["55", "855", "4855"]
+      const normalizeTiered = (arr: string[]): string[] => {
+        if (arr.length === 9) {
+          return [arr.slice(0, 2).join(''), arr.slice(2, 5).join(''), arr.slice(5, 9).join('')];
+        }
+        if (arr.length === 4) {
+          const d4 = arr.join('');
+          return [d4.slice(2), d4.slice(1), d4];
+        }
+        return arr;
+      };
+
+      const normS = normalizeTiered(sheetNums);
+      const normO = normalizeTiered(officialNums);
+
+      if (normS.join('/') !== normO.join('/')) {
+        numbersMatch = false;
+        discrepancies.push(`Tiered digits mismatch: Sheet has [${normS.join(' / ')}], Official has [${normO.join(' / ')}]`);
+      }
+    } else if (def.fieldType === 'letter_and_digits') {
+      // Single-digit stream (e.g. Mahajana Sampatha 6 digits, Ayubo 4 digits, NLB Jaya 4 digits, Dhana Sampatha 6 digits)
+      const sheetDigits = sheetNums.join('').replace(/\D/g, '');
+      const officialDigits = officialNums.join('').replace(/\D/g, '');
+      if (sheetDigits !== officialDigits) {
+        numbersMatch = false;
+        discrepancies.push(`Digits mismatch: Sheet has "${sheetDigits}", Official has "${officialDigits}"`);
+      }
+    } else if (def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi') {
+      // Lotteries with a special boxed/super ball that may be stored in numbers or bonusNumber
+      const toUniqueSortedInts = (nums: string[], bonus?: string | null) => {
+        const set = new Set<number>();
+        for (const n of nums) {
+          const val = parseInt(n, 10);
+          if (!isNaN(val)) set.add(val);
+        }
+        if (bonus) {
+          const val = parseInt(bonus, 10);
+          if (!isNaN(val)) set.add(val);
+        }
+        return Array.from(set).sort((a, b) => a - b);
+      };
+
+      const normS = toUniqueSortedInts(sheetNums, sheetItem.bonusNumber);
+      const normO = toUniqueSortedInts(officialNums, officialItem.superNumber);
+
+      if (normS.length !== normO.length || !normS.every((val, i) => val === normO[i])) {
+        numbersMatch = false;
+        discrepancies.push(`Numbers mismatch: Sheet has [${normS.join(', ')}], Official has [${normO.join(', ')}]`);
+      }
+    } else {
+      // Standard regular 4 numbers or 3 numbers (Sasiri, Suba Dawasak)
+      const normS = sheetNums.map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+      const normO = officialNums.map(n => parseInt(n, 10)).filter(n => !isNaN(n));
+      if (normS.length !== normO.length || !normS.every((val, i) => val === normO[i])) {
+        numbersMatch = false;
+        discrepancies.push(`Numbers mismatch: Sheet has [${sheetNums.join(', ')}], Official has [${officialNums.join(', ')}]`);
+      }
+    }
+
+    // 5. Bonus / Promotional Number check (applies whenever def.hasBonusNumber OR official portal provides promotional/bonus numbers)
+    const isBoxedSuper = def.id === 'mega_power' || def.id === 'kapruka' || def.id === 'vasi';
+    const promoBonusStr = officialItem.promotions?.map(p => p.number).join(' / ') || undefined;
+    const officialExtraBonus = isBoxedSuper ? promoBonusStr : (officialItem.superNumber || promoBonusStr);
+
+    if ((def.hasBonusNumber && !isBoxedSuper) || officialExtraBonus) {
+      if (officialExtraBonus) {
+        const normBonus = (b?: string) => (b || '').replace(/[^\d/]/g, '').split('/').map(p => p.trim().replace(/^0+/, '') || '0').filter(Boolean).join('/');
+        const cleanSheetBonus = normBonus(sheetItem.bonusNumber);
+        const cleanOfficialBonus = normBonus(officialExtraBonus);
+        if (!cleanSheetBonus && cleanOfficialBonus) {
+          bonusMatch = false;
+          discrepancies.push(`Official has Promotional / Bonus "${officialExtraBonus}"`);
+        } else if (cleanSheetBonus && cleanOfficialBonus && cleanSheetBonus !== cleanOfficialBonus) {
+          bonusMatch = false;
+          discrepancies.push(`Bonus No: Sheet has "${sheetItem.bonusNumber}", Official has "${officialExtraBonus}"`);
+        }
+      }
+    }
+
+    const isMatch = drawNoMatch && letterMatch && zodiacMatch && numbersMatch && bonusMatch;
+
+    if (isMatch) {
+      matchedCount++;
+    } else {
+      discrepancyCount++;
+    }
+
+    // Prepare suggested fix from official government result with strict security formatting
+    let suggestedFix: Partial<LotteryResultItem> | undefined;
+    if (!isMatch) {
+      const resolvedBonus = officialExtraBonus || (def.hasBonusNumber && !isBoxedSuper ? sheetItem.bonusNumber : undefined);
+      suggestedFix = secureFormatLotteryItem({
+        lotteryId: def.id,
+        drawNo: officialItem.drawNo || sheetItem.drawNo,
+        letter: officialItem.letter || sheetItem.letter,
+        zodiac: officialItem.zodiacSi || officialItem.zodiacEn || sheetItem.zodiac,
+        numbers: officialNums,
+        superNumber: officialItem.superNumber || undefined,
+        bonusNumber: resolvedBonus,
+        promotions: officialItem.promotions || sheetItem.promotions,
+        isNoDraw: false,
+        isCheckedAgainstSource: true,
+        officialVerified: true,
+        officialDrawNo: officialItem.drawNo,
+        officialMatchedAt: new Date().toISOString(),
+      }, def);
+    }
+
+
+    results.push({
+      lotteryId: def.id,
+      nameSi: def.nameSi,
+      nameEn: def.nameEn,
+      board: def.board,
+      officialFound: true,
+      status: isMatch ? 'match' : 'discrepancy',
+      drawNoMatch,
+      numbersMatch,
+      letterMatch,
+      zodiacMatch,
+      bonusMatch,
+      sheetValues: {
+        drawNo: sheetItem.drawNo || '',
+        letter: sheetItem.letter,
+        zodiac: sheetItem.zodiac,
+        numbers: sheetItem.numbers || [],
+        bonusNumber: sheetItem.bonusNumber,
+        isNoDraw: !!sheetItem.isNoDraw,
+      },
+      officialValues: {
+        officialName: officialItem.officialName,
+        drawNo: officialItem.drawNo,
+        drawDate: officialItem.drawDate,
+        letter: officialItem.letter,
+        zodiacEn: officialItem.zodiacEn,
+        zodiacSi: officialItem.zodiacSi,
+        zodiacSymbol: officialItem.zodiacSymbol,
+        zodiacImgUrl: officialItem.zodiacImgUrl,
+        zodiacIconPath: officialItem.zodiacIconPath,
+        numbers: officialItem.numbers,
+        superNumber: officialItem.superNumber,
+        board: officialItem.board,
+      },
+      discrepancies,
+      suggestedFix,
+    });
+  }
+
+  const overallStatus = discrepancyCount === 0 && notFoundCount === 0 
+    ? 'all_matched' 
+    : discrepancyCount > 0 
+    ? 'discrepancies_found' 
+    : 'partial_found';
+
+  const summary = discrepancyCount === 0 
+    ? `All ${matchedCount} lotteries 100% matched with official government portals (NLB & DLB Ground Truth).`
+    : `${discrepancyCount} discrepancy found between uploaded sheet and live official government results.`;
+
+  return {
+    timestamp: new Date().toISOString(),
+    fetchedAt: new Date().toISOString(),
+    drawDate: officialLotteries[0]?.drawDate || null,
+    totalLotteries: results.length,
+    matchedCount,
+    discrepancyCount,
+    notFoundCount,
+    overallStatus,
+    summary,
+    results,
+  };
+}
+
+/**
+ * Convenience function to fetch official results live and run full verification against sheet
+ */
+export async function verifySheetAgainstOfficialLive(sheetLotteries: LotteryResultItem[]): Promise<OfficialVerificationSummary> {
+  const officialRes = await fetchAllOfficialResults();
+  return compareSheetWithOfficial(sheetLotteries, officialRes.lotteries);
+}
 
