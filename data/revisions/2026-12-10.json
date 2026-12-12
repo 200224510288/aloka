@@ -1,0 +1,726 @@
+[
+  {
+    "id": "rev_1797002074882_m8b6w",
+    "sheetDate": "2026-12-10",
+    "timestamp": "2026-12-11T15:14:34.882Z",
+    "summary": "Synced from cloud Firestore",
+    "changedFields": [],
+    "snapshot": {
+      "lotteries": [
+        {
+          "isNoDraw": false,
+          "officialDrawNo": "3197",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "extractionConfidence": 100,
+          "isCheckedAgainstSource": true,
+          "officialVerified": true,
+          "lotteryId": "ada_kotipathi",
+          "drawNo": "3197",
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "numbers": [
+            "33",
+            "49",
+            "57",
+            "68"
+          ],
+          "letter": "K"
+        },
+        {
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "numbers": [
+            "14",
+            "314",
+            "4314"
+          ],
+          "lotteryId": "ada_sampatha",
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "officialDrawNo": "0972",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialVerified": true,
+          "letter": "C",
+          "extractionConfidence": 100,
+          "drawNo": "0972"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "lotteryId": "ayubo",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "isNoDraw": false,
+          "numbers": [
+            "5",
+            "2",
+            "1",
+            "1"
+          ],
+          "officialDrawNo": "0060",
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "extractionConfidence": 100,
+          "drawNo": "0060",
+          "letter": "R",
+          "officialVerified": true
+        },
+        {
+          "numbers": [
+            "08",
+            "10",
+            "44",
+            "76"
+          ],
+          "lotteryId": "dhana_nidhanaya",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialVerified": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "extractionConfidence": 100,
+          "officialDrawNo": "2427",
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "letter": "C",
+          "drawNo": "2427"
+        },
+        {
+          "numbers": [
+            "01",
+            "27",
+            "53",
+            "69"
+          ],
+          "lotteryId": "govisetha",
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "isNoDraw": false,
+          "officialDrawNo": "4639",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialVerified": true,
+          "isCheckedAgainstSource": true,
+          "letter": "L",
+          "extractionConfidence": 100,
+          "drawNo": "4639"
+        },
+        {
+          "isNoDraw": false,
+          "lotteryId": "handahana",
+          "officialVerified": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "zodiac": "මීන",
+          "numbers": [
+            "01",
+            "20",
+            "52",
+            "61"
+          ],
+          "drawNo": "1706",
+          "isCheckedAgainstSource": true,
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "extractionConfidence": 100,
+          "officialDrawNo": "1706"
+        },
+        {
+          "extractionConfidence": 100,
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "letter": "Y",
+          "isCheckedAgainstSource": true,
+          "numbers": [
+            "80",
+            "780",
+            "2780"
+          ],
+          "drawNo": "579",
+          "lotteryId": "jaya_sampatha",
+          "isNoDraw": false,
+          "officialDrawNo": "579",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialVerified": true
+        },
+        {
+          "officialVerified": true,
+          "lotteryId": "kapruka",
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialDrawNo": "2547",
+          "extractionConfidence": 100,
+          "boxedIndex": 0,
+          "drawNo": "2547",
+          "numbers": [
+            "33",
+            "04",
+            "09",
+            "69",
+            "73"
+          ],
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "letter": "V"
+        },
+        {
+          "extractionConfidence": 100,
+          "isCheckedAgainstSource": true,
+          "isNoDraw": false,
+          "zodiac": "වෘශ්චික",
+          "drawNo": "5083",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "officialDrawNo": "5083",
+          "numbers": [
+            "31",
+            "35",
+            "38",
+            "41"
+          ],
+          "officialVerified": true,
+          "lotteryId": "lagna_wasana"
+        },
+        {
+          "letter": "C",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "lotteryId": "mahajana_sampatha",
+          "officialVerified": true,
+          "numbers": [
+            "6",
+            "0",
+            "4",
+            "3",
+            "1",
+            "4"
+          ],
+          "drawNo": "6397",
+          "isNoDraw": false,
+          "extractionConfidence": 100,
+          "officialDrawNo": "6397",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "isCheckedAgainstSource": true
+        },
+        {
+          "boxedIndex": 0,
+          "isNoDraw": false,
+          "letter": "Z",
+          "drawNo": "2745",
+          "isCheckedAgainstSource": true,
+          "lotteryId": "mega_power",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialDrawNo": "2745",
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "numbers": [
+            "11",
+            "05",
+            "26",
+            "54",
+            "55"
+          ],
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z"
+        },
+        {
+          "officialDrawNo": "0665",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "letter": "P",
+          "extractionConfidence": 100,
+          "isCheckedAgainstSource": true,
+          "officialVerified": true,
+          "lotteryId": "nlb_jaya",
+          "drawNo": "0665",
+          "numbers": [
+            "5",
+            "4",
+            "6",
+            "3"
+          ],
+          "isNoDraw": false,
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "extractionConfidence": 100,
+          "isNoDraw": false,
+          "numbers": [
+            "14",
+            "19",
+            "20"
+          ],
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialVerified": true,
+          "officialDrawNo": "1201",
+          "drawNo": "1201",
+          "lotteryId": "sasiri"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "letter": "X",
+          "drawNo": "5532",
+          "extractionConfidence": 100,
+          "numbers": [
+            "07",
+            "26",
+            "35",
+            "75"
+          ],
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "lotteryId": "shanida_wasana",
+          "officialVerified": true,
+          "officialDrawNo": "5532",
+          "isNoDraw": false,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "bonusNumber": "11050"
+        },
+        {
+          "promotions": [
+            {
+              "number": "6902",
+              "label": "විශේෂ 1"
+            },
+            {
+              "number": "902",
+              "label": "විශේෂ 2"
+            }
+          ],
+          "numbers": [
+            "04",
+            "15",
+            "51"
+          ],
+          "officialVerified": true,
+          "bonusNumber": "6902 / 902",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "isNoDraw": false,
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialDrawNo": "0513",
+          "isCheckedAgainstSource": true,
+          "extractionConfidence": 100,
+          "lotteryId": "suba_dawasak",
+          "zodiac": "කුම්භ",
+          "drawNo": "0513"
+        },
+        {
+          "letter": "D",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "bonusNumber": "90785",
+          "numbers": [
+            "06",
+            "27",
+            "39",
+            "45"
+          ],
+          "lotteryId": "super_ball",
+          "drawNo": "3371",
+          "isNoDraw": false,
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "officialDrawNo": "3371",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "isCheckedAgainstSource": true
+        },
+        {
+          "numbers": [
+            "1",
+            "5",
+            "2",
+            "7",
+            "8",
+            "0"
+          ],
+          "isNoDraw": false,
+          "officialDrawNo": "1105",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "extractionConfidence": 100,
+          "letter": "Y",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "lotteryId": "dhana_sampatha",
+          "officialVerified": true,
+          "isCheckedAgainstSource": true,
+          "drawNo": "1105"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "extractionConfidence": 100,
+          "isNoDraw": false,
+          "lotteryId": "vasi",
+          "officialMatchedAt": "2026-12-11T03:01:20.387Z",
+          "boxedIndex": 2,
+          "numbers": [
+            "79",
+            "82",
+            "03"
+          ],
+          "letter": "O",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialDrawNo": "71",
+          "officialVerified": true,
+          "drawNo": "71"
+        }
+      ],
+      "dayOfWeekSi": "බ්‍රහස්පතින්දා",
+      "sources": [],
+      "date": "2026-12-10",
+      "updatedAt": "2026-12-11T15:14:34.660Z",
+      "lastCloudUpdate": "2026-12-11T15:14:22.441Z",
+      "headerGreeting": "ඔබට සුබ දවසක් !",
+      "branch": "result-generator",
+      "syncedAt": "2026-12-11T15:14:22.441Z",
+      "headerDealerName": "S.W.ඔස්මන් ද සිල්වා",
+      "isFooterReviewed": true,
+      "footerAnnouncement": ""
+    }
+  },
+  {
+    "id": "rev_1797002061134_l1j7f",
+    "sheetDate": "2026-12-10",
+    "timestamp": "2026-12-11T15:14:21.134Z",
+    "summary": "Synced from cloud Firestore",
+    "changedFields": [],
+    "snapshot": {
+      "date": "2026-12-10",
+      "updatedAt": "2026-12-11T15:14:21.129Z",
+      "branch": "result-generator",
+      "dayOfWeekSi": "බ්‍රහස්පතින්දා",
+      "footerAnnouncement": "",
+      "syncedAt": "2026-12-11T03:01:24.695Z",
+      "lastCloudUpdate": "2026-12-11T03:01:24.695Z",
+      "sources": [],
+      "lotteries": [
+        {
+          "lotteryId": "ada_kotipathi",
+          "numbers": [
+            "33",
+            "49",
+            "57",
+            "68"
+          ],
+          "extractionConfidence": 100,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialDrawNo": "3197",
+          "drawNo": "3197",
+          "isNoDraw": false,
+          "letter": "K",
+          "isCheckedAgainstSource": true,
+          "officialVerified": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "officialDrawNo": "0972",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "extractionConfidence": 100,
+          "officialVerified": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "isNoDraw": false,
+          "numbers": [
+            "14",
+            "314",
+            "4314"
+          ],
+          "letter": "C",
+          "lotteryId": "ada_sampatha",
+          "drawNo": "0972"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "extractionConfidence": 100,
+          "isNoDraw": false,
+          "numbers": [
+            "5",
+            "2",
+            "1",
+            "1"
+          ],
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "lotteryId": "ayubo",
+          "letter": "R",
+          "officialDrawNo": "0060",
+          "drawNo": "0060",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialVerified": true
+        },
+        {
+          "extractionConfidence": 100,
+          "letter": "C",
+          "officialVerified": true,
+          "isCheckedAgainstSource": true,
+          "drawNo": "2427",
+          "lotteryId": "dhana_nidhanaya",
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "isNoDraw": false,
+          "numbers": [
+            "08",
+            "10",
+            "44",
+            "76"
+          ],
+          "officialDrawNo": "2427",
+          "sourceFileName": "Official NLB Portal (nlb.lk)"
+        },
+        {
+          "numbers": [
+            "01",
+            "27",
+            "53",
+            "69"
+          ],
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "lotteryId": "govisetha",
+          "letter": "L",
+          "drawNo": "4639",
+          "officialDrawNo": "4639",
+          "officialMatchedAt": "2026-12-11T03:01:20.384Z",
+          "sourceFileName": "Official NLB Portal (nlb.lk)"
+        },
+        {
+          "zodiac": "මීන",
+          "officialDrawNo": "1706",
+          "extractionConfidence": 100,
+          "drawNo": "1706",
+          "lotteryId": "handahana",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "officialVerified": true,
+          "numbers": [
+            "01",
+            "20",
+            "52",
+            "61"
+          ]
+        },
+        {
+          "letter": "Y",
+          "isCheckedAgainstSource": true,
+          "drawNo": "579",
+          "numbers": [
+            "80",
+            "780",
+            "2780"
+          ],
+          "extractionConfidence": 100,
+          "officialDrawNo": "579",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "officialVerified": true,
+          "isNoDraw": false,
+          "lotteryId": "jaya_sampatha"
+        },
+        {
+          "isCheckedAgainstSource": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "numbers": [
+            "33",
+            "04",
+            "09",
+            "69",
+            "73"
+          ],
+          "extractionConfidence": 100,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialDrawNo": "2547",
+          "boxedIndex": 0,
+          "lotteryId": "kapruka",
+          "drawNo": "2547",
+          "officialVerified": true,
+          "letter": "V",
+          "isNoDraw": false
+        },
+        {
+          "extractionConfidence": 100,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "isCheckedAgainstSource": true,
+          "officialDrawNo": "5083",
+          "drawNo": "5083",
+          "numbers": [
+            "31",
+            "35",
+            "38",
+            "41"
+          ],
+          "zodiac": "වෘශ්චික",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "lotteryId": "lagna_wasana",
+          "officialVerified": true,
+          "isNoDraw": false
+        },
+        {
+          "extractionConfidence": 100,
+          "drawNo": "6397",
+          "isNoDraw": false,
+          "officialDrawNo": "6397",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "letter": "C",
+          "officialVerified": true,
+          "numbers": [
+            "6",
+            "0",
+            "4",
+            "3",
+            "1",
+            "4"
+          ],
+          "isCheckedAgainstSource": true,
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "lotteryId": "mahajana_sampatha"
+        },
+        {
+          "isNoDraw": false,
+          "officialVerified": true,
+          "lotteryId": "mega_power",
+          "boxedIndex": 0,
+          "drawNo": "2745",
+          "officialMatchedAt": "2026-12-11T03:01:20.385Z",
+          "numbers": [
+            "11",
+            "05",
+            "26",
+            "54",
+            "55"
+          ],
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialDrawNo": "2745",
+          "extractionConfidence": 100,
+          "letter": "Z",
+          "isCheckedAgainstSource": true
+        },
+        {
+          "lotteryId": "nlb_jaya",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "extractionConfidence": 100,
+          "officialDrawNo": "0665",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialVerified": true,
+          "isNoDraw": false,
+          "isCheckedAgainstSource": true,
+          "numbers": [
+            "5",
+            "4",
+            "6",
+            "3"
+          ],
+          "drawNo": "0665",
+          "letter": "P"
+        },
+        {
+          "drawNo": "1201",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "extractionConfidence": 100,
+          "officialDrawNo": "1201",
+          "officialVerified": true,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "isCheckedAgainstSource": true,
+          "numbers": [
+            "14",
+            "19",
+            "20"
+          ],
+          "isNoDraw": false,
+          "lotteryId": "sasiri"
+        },
+        {
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "officialDrawNo": "5532",
+          "lotteryId": "shanida_wasana",
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "letter": "X",
+          "numbers": [
+            "07",
+            "26",
+            "35",
+            "75"
+          ],
+          "bonusNumber": "11050",
+          "isCheckedAgainstSource": true,
+          "isNoDraw": false,
+          "drawNo": "5532",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z"
+        },
+        {
+          "zodiac": "කුම්භ",
+          "drawNo": "0513",
+          "bonusNumber": "6902 / 902",
+          "isCheckedAgainstSource": true,
+          "extractionConfidence": 100,
+          "isNoDraw": false,
+          "officialVerified": true,
+          "promotions": [
+            {
+              "label": "විශේෂ 1",
+              "number": "6902"
+            },
+            {
+              "label": "විශේෂ 2",
+              "number": "902"
+            }
+          ],
+          "lotteryId": "suba_dawasak",
+          "officialDrawNo": "0513",
+          "sourceFileName": "Official NLB Portal (nlb.lk)",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "numbers": [
+            "04",
+            "15",
+            "51"
+          ]
+        },
+        {
+          "isNoDraw": false,
+          "officialVerified": true,
+          "officialDrawNo": "3371",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "isCheckedAgainstSource": true,
+          "lotteryId": "super_ball",
+          "letter": "D",
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "numbers": [
+            "06",
+            "27",
+            "39",
+            "45"
+          ],
+          "extractionConfidence": 100,
+          "bonusNumber": "90785",
+          "drawNo": "3371"
+        },
+        {
+          "officialDrawNo": "1105",
+          "letter": "Y",
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "drawNo": "1105",
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "officialMatchedAt": "2026-12-11T03:01:20.386Z",
+          "isNoDraw": false,
+          "lotteryId": "dhana_sampatha",
+          "numbers": [
+            "1",
+            "5",
+            "2",
+            "7",
+            "8",
+            "0"
+          ],
+          "isCheckedAgainstSource": true
+        },
+        {
+          "officialDrawNo": "71",
+          "isCheckedAgainstSource": true,
+          "sourceFileName": "Official DLB Portal (dlb.lk)",
+          "numbers": [
+            "79",
+            "82",
+            "03"
+          ],
+          "drawNo": "71",
+          "lotteryId": "vasi",
+          "boxedIndex": 2,
+          "officialVerified": true,
+          "extractionConfidence": 100,
+          "officialMatchedAt": "2026-12-11T03:01:20.387Z",
+          "isNoDraw": false,
+          "letter": "O"
+        }
+      ],
+      "isFooterReviewed": true,
+      "headerDealerName": "S.W.ඔස්මන් ද සිල්වා",
+      "headerGreeting": "ඔබට සුබ දවසක් !"
+    }
+  }
+]

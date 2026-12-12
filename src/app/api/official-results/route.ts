@@ -40,7 +40,8 @@ async function getOfficialResultsByBoard(board?: string | null, targetDate?: str
     result = await fetchAllOfficialResults(targetDate || undefined);
   }
 
-  if (result.success) {
+  const expectedMin = normBoard === 'all' ? 18 : 9;
+  if (result.success && (result.lotteries?.length || 0) >= expectedMin) {
     cache.set(cacheKey, { data: result, timestamp: Date.now() });
   }
 

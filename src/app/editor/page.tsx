@@ -21,19 +21,19 @@ import { RoleSelectModal } from '@/components/RoleSelectModal';
 import ExportImageModal from '@/components/ExportImageModal';
 import { UserRole, getStoredUserRole, setStoredUserRole } from '@/lib/user-role';
 import { buildSheetFromOfficialData, secureFormatLotteryItem } from '@/lib/lottery-format-security';
-import { 
-  CheckCircle2, 
-  AlertTriangle, 
-  Calendar, 
-  FileText, 
-  CheckCheck, 
-  Columns, 
-  Maximize2, 
-  ArrowRight, 
-  ArrowLeft, 
-  Filter, 
-  Building2, 
-  Upload, 
+import {
+  CheckCircle2,
+  AlertTriangle,
+  Calendar,
+  FileText,
+  CheckCheck,
+  Columns,
+  Maximize2,
+  ArrowRight,
+  ArrowLeft,
+  Filter,
+  Building2,
+  Upload,
   Sparkles,
   Printer,
   FileDown,
@@ -133,7 +133,7 @@ function EditorContent() {
         if (localKeys.length > 0) {
           setAvailableDates(prev => Array.from(new Set([...prev, ...localKeys])).sort().reverse());
         }
-      } catch {}
+      } catch { }
 
       // Hydrate user role
       setUserRole(getStoredUserRole());
@@ -254,7 +254,7 @@ function EditorContent() {
               })
             );
             data.sheet.sources = reconciledSources;
-          } catch {}
+          } catch { }
         }
 
         // NOTE: Raw sheet extractions are strictly for verification (e.g. side-by-side or Verify with LK Sheet).
@@ -274,7 +274,7 @@ function EditorContent() {
         // Cache to browser localStorage
         try {
           localStorage.setItem(`sinhala_lottery_sheet_${date}`, JSON.stringify(cleanSheet));
-        } catch {}
+        } catch { }
       } else {
         if (data.availableDates && Array.isArray(data.availableDates)) {
           setAvailableDates(prev => Array.from(new Set([...prev, ...data.availableDates])).sort().reverse());
@@ -289,7 +289,7 @@ function EditorContent() {
             isInitialLoadedRef.current = true;
             return;
           }
-        } catch {}
+        } catch { }
         const empty = sanitizeSheet(createEmptySheet(date));
         setSheet(empty);
         lastSavedHashRef.current = getSheetContentHash(empty);
@@ -306,7 +306,7 @@ function EditorContent() {
           isInitialLoadedRef.current = true;
           return;
         }
-      } catch {}
+      } catch { }
       const empty = sanitizeSheet(createEmptySheet(date));
       setSheet(empty);
       lastSavedHashRef.current = getSheetContentHash(empty);
@@ -356,7 +356,7 @@ function EditorContent() {
           appliedFromCache = true;
         }
       }
-    } catch {}
+    } catch { }
 
     // If no cache, initialize an empty sheet for this new date IMMEDIATELY
     // so old numbers NEVER leak into the new date!
@@ -397,7 +397,7 @@ function EditorContent() {
     try {
       localStorage.setItem(`sinhala_lottery_sheet_${sheet.date}`, JSON.stringify(sheet));
       window.dispatchEvent(new CustomEvent('lottery_sheet_updated', { detail: { date: sheet.date } }));
-    } catch {}
+    } catch { }
 
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
@@ -428,7 +428,7 @@ function EditorContent() {
         try {
           const { saveSheetToCloud } = await import('@/lib/cloud-service');
           await saveSheetToCloud(targetSheet);
-        } catch {}
+        } catch { }
 
         lastSavedHashRef.current = getSheetContentHash(targetSheet);
         setCloudStatus('synced');
@@ -457,7 +457,7 @@ function EditorContent() {
           localStorage.setItem(`sinhala_lottery_sheet_${sheet.date}`, JSON.stringify(sheet));
           const blob = new Blob([JSON.stringify({ sheet, summary: 'Auto-saved on exit' })], { type: 'application/json' });
           navigator.sendBeacon('/api/sheet', blob);
-        } catch {}
+        } catch { }
       }
     };
 
@@ -511,7 +511,7 @@ function EditorContent() {
     // Instantly persist to browser localStorage so client data is never lost
     try {
       localStorage.setItem(`sinhala_lottery_sheet_${targetSheet.date}`, JSON.stringify(targetSheet));
-    } catch {}
+    } catch { }
 
     try {
       const res = await fetch('/api/sheet', {
@@ -660,7 +660,7 @@ function EditorContent() {
         };
 
         const newSources = [...sheet.sources, clientSourceDoc];
-        
+
         if (dateMismatchWarning) {
           setDateMismatchWarning(dateMismatchWarning);
         }
@@ -723,7 +723,7 @@ function EditorContent() {
           showToast(`⚠️ lklottery.com blocked the cloud server (Cloudflare 403). Opening official PDF directly for download & manual upload...`, 'info');
           try {
             window.open(directPdfUrl, '_blank');
-          } catch {}
+          } catch { }
           return;
         }
 
@@ -772,7 +772,7 @@ function EditorContent() {
 
       // Strip out any stale auto-fetched lklottery sheets (especially from another date)
       // and place the newly fetched document first
-      const existingSources = sheet.sources.filter(s => 
+      const existingSources = sheet.sources.filter(s =>
         !s.fileName.startsWith('lklottery_results_') &&
         s.fileName !== sourceDoc.fileName &&
         (!s.detectedDate || s.detectedDate === activeDate)
@@ -1001,7 +1001,7 @@ function EditorContent() {
       // 4. Remove browser localStorage cache
       try {
         localStorage.removeItem(`sinhala_lottery_sheet_${targetDate}`);
-      } catch {}
+      } catch { }
 
       // 5. Notify all open tabs & staff view
       if (typeof window !== 'undefined') {
@@ -1057,7 +1057,7 @@ function EditorContent() {
             const fileObj = new File([fileBlob], doc.fileName, { type: 'application/pdf' });
             const { extractTextFromPdfInBrowser } = await import('@/lib/client-pdf-extractor');
             text = await extractTextFromPdfInBrowser(fileObj);
-          } catch {}
+          } catch { }
         }
       }
 
@@ -1070,7 +1070,7 @@ function EditorContent() {
             const { extractTextFromPdfInBrowser } = await import('@/lib/client-pdf-extractor');
             text = await extractTextFromPdfInBrowser(cachedFile);
           }
-        } catch {}
+        } catch { }
       }
 
       if (!text || text.trim().length === 0) {
@@ -1170,8 +1170,8 @@ function EditorContent() {
       const res = await fetch('/api/export-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          sheet, 
+        body: JSON.stringify({
+          sheet,
           printDensity: activeStyles.printDensity || printDensity,
           styleOptions: activeStyles
         }),
@@ -1318,8 +1318,8 @@ function EditorContent() {
   // Verify with LK Lottery Sheet (Optional 2nd verification)
   const handleVerifyWithLkSheet = async () => {
     // 1. Check if we already have an LK Lottery Sheet or any source document attached
-    let lkSource = (sheet.sources || []).find(s => 
-      s.fileName?.startsWith('lklottery_results_') || 
+    let lkSource = (sheet.sources || []).find(s =>
+      s.fileName?.startsWith('lklottery_results_') ||
       s.detectedDate === sheet.date
     ) || (sheet.sources || [])[0];
 
@@ -1570,9 +1570,10 @@ function EditorContent() {
       const res = await fetch('/api/official-results', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           date: validSheet.date,
-          lotteries: validSheet.lotteries 
+          lotteries: validSheet.lotteries,
+          refresh: true,
         }),
       });
       const rawText = await res.text();
@@ -1649,6 +1650,7 @@ function EditorContent() {
         body: JSON.stringify({
           date: activeDate,
           lotteries: sheet.lotteries,
+          refresh: true,
         }),
       });
 
@@ -1735,12 +1737,11 @@ function EditorContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 font-sans text-slate-900">
-      
+
       {/* Toast Notification */}
       {notification && (
-        <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-2xl text-xs font-bold text-white flex items-center gap-2.5 transition-all transform animate-in slide-in-from-bottom-2 ${
-          notification.type === 'success' ? 'bg-emerald-600' : notification.type === 'error' ? 'bg-red-600' : 'bg-slate-900'
-        }`}>
+        <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-2xl text-xs font-bold text-white flex items-center gap-2.5 transition-all transform animate-in slide-in-from-bottom-2 ${notification.type === 'success' ? 'bg-emerald-600' : notification.type === 'error' ? 'bg-red-600' : 'bg-slate-900'
+          }`}>
           {notification.type === 'success' ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
           <span>{notification.message}</span>
         </div>
@@ -1779,7 +1780,7 @@ function EditorContent() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-4">
-        
+
 
 
         {/* Single Unified Big User-Friendly Draw Date Calendar */}
@@ -1813,7 +1814,7 @@ function EditorContent() {
         {/* ========================================================================= */}
         {currentStep === 'setup' && (
           <div className="space-y-6 max-w-4xl mx-auto w-full animate-in fade-in-50 duration-200">
-            
+
             {/* Quick Step Header */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -1837,7 +1838,7 @@ function EditorContent() {
 
             {/* General Settings Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              
+
               {/* Date & Sinhala Day Card */}
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
                 <div>
@@ -1853,7 +1854,7 @@ function EditorContent() {
                       Use Calendar ↑
                     </a>
                   </div>
-                  
+
                   <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
                     <span className="font-mono font-bold text-base text-slate-900 flex-1">
                       {sheet.date}
@@ -1996,8 +1997,8 @@ function EditorContent() {
                     {isAiVerifying || isAutoFetchingSource
                       ? 'Verifying with LK...'
                       : aiStatusSummary
-                      ? `LK Verified (${aiStatusSummary.verified}/${aiStatusSummary.total})`
-                      : 'Verify with LK Sheet (Optional)'}
+                        ? `LK Verified (${aiStatusSummary.verified}/${aiStatusSummary.total})`
+                        : 'Verify with LK Sheet (Optional)'}
                   </span>
                 </button>
 
@@ -2019,8 +2020,8 @@ function EditorContent() {
                     {isOfficialVerifying
                       ? 'Checking Official...'
                       : officialStatusSummary
-                      ? `Official Match (${officialStatusSummary.matched}/${officialStatusSummary.total})`
-                      : 'Official Verify'}
+                        ? `Official Match (${officialStatusSummary.matched}/${officialStatusSummary.total})`
+                        : 'Official Verify'}
                   </span>
                 </button>
               </div>
@@ -2086,11 +2087,11 @@ function EditorContent() {
         {/* ========================================================================= */}
         {currentStep === 'verify' && (
           <div className="flex flex-col gap-4 flex-1 animate-in fade-in-50 duration-200">
-            
+
             {/* Command & Verification Toolbar */}
             {/* Toolbar */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              
+
               {/* Left: Summary & Filters */}
               <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
                 <span className="text-sm font-extrabold text-slate-900">
@@ -2102,22 +2103,20 @@ function EditorContent() {
                     <button
                       type="button"
                       onClick={() => setFilterMode('all')}
-                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                        filterMode === 'all'
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${filterMode === 'all'
                           ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
                           : 'hover:text-slate-900'
-                      }`}
+                        }`}
                     >
                       All ({totalLotteries})
                     </button>
                     <button
                       type="button"
                       onClick={() => setFilterMode('no_draw')}
-                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                        filterMode === 'no_draw'
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${filterMode === 'no_draw'
                           ? 'bg-white text-slate-800 shadow-2xs font-extrabold'
                           : 'hover:text-slate-900'
-                      }`}
+                        }`}
                     >
                       No Draw ({noDrawCount})
                     </button>
@@ -2137,11 +2136,10 @@ function EditorContent() {
                 <button
                   type="button"
                   onClick={() => setIsSplitView(!isSplitView)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
-                    isSplitView
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${isSplitView
                       ? 'bg-blue-50 text-blue-700 border-blue-200'
                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
+                    }`}
                   title="Toggle side-by-side source document viewer"
                 >
                   <Columns className="w-3.5 h-3.5" />
@@ -2193,7 +2191,7 @@ function EditorContent() {
 
             {/* Verification Content Workspace (Split vs Full) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 items-start">
-              
+
               {/* Optional Left Pane: Source Viewer (when Split View is ON) */}
               {isSplitView && (
                 <div className="lg:col-span-5 h-[calc(100vh-230px)] min-h-[560px] flex flex-col">
@@ -2225,9 +2223,9 @@ function EditorContent() {
 
               {/* Right / Main Pane: Lottery Editor List & Footer Card (Expanded vertical space) */}
               <div className={`${isSplitView ? 'lg:col-span-7' : 'lg:col-span-12'} h-[calc(100vh-230px)] min-h-[560px] flex flex-col gap-3 overflow-hidden`}>
-                
+
                 <div className="flex-1 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-2xs flex flex-col overflow-hidden relative">
-                  
+
                   {/* Real-time Sync Indicator when Date changes */}
                   {isLoadingDate && (
                     <div className="bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold px-3 py-1.5 rounded-xl flex items-center justify-between mb-2 shadow-2xs animate-pulse">
@@ -2298,7 +2296,7 @@ function EditorContent() {
         {/* ========================================================================= */}
         {currentStep === 'preview' && (
           <div className="space-y-4 max-w-[1700px] mx-auto w-full animate-in fade-in-50 duration-200 flex flex-col flex-1">
-            
+
             {/* Action Bar */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -2348,11 +2346,10 @@ function EditorContent() {
                   type="button"
                   onClick={() => handleExportPdf(previewStyles)}
                   disabled={!canExport || isExporting}
-                  className={`px-4 py-2 text-xs font-extrabold rounded-xl shadow-sm flex items-center gap-1.5 transition active:scale-[0.98] ${
-                    canExport
+                  className={`px-4 py-2 text-xs font-extrabold rounded-xl shadow-sm flex items-center gap-1.5 transition active:scale-[0.98] ${canExport
                       ? 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  }`}
+                    }`}
                 >
                   <FileDown className="w-4 h-4" />
                   <span>{isExporting ? 'Generating PDF...' : 'Download PDF'}</span>
@@ -2362,11 +2359,10 @@ function EditorContent() {
                   type="button"
                   onClick={() => setIsImageModalOpen(true)}
                   disabled={!canExport || isExporting}
-                  className={`px-4 py-2 text-xs font-extrabold rounded-xl shadow-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer ${
-                    canExport
+                  className={`px-4 py-2 text-xs font-extrabold rounded-xl shadow-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer ${canExport
                       ? 'bg-[#15803d] hover:bg-[#166534] text-white'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                  }`}
+                    }`}
                   title="Export single Half-A4 sheet as image and share to WhatsApp"
                 >
                   <Share2 className="w-4 h-4" />
