@@ -31,7 +31,8 @@ function getYesterdayDateStr(): string {
 }
 
 function formatDateShort(dateStr: string): { day: string; monthShort: string; weekday: string; weekdaySi: string } {
-  const d = new Date(dateStr);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(dateStr);
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   return {
@@ -55,9 +56,14 @@ export default function Home() {
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [cloudStatus, setCloudStatus] = useState<'synced' | 'syncing' | 'offline' | 'permission_denied'>('synced');
+  const [isLoadingDate, setIsLoadingDate] = useState<boolean>(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [printDensity, setPrintDensity] = useState<'eco' | 'high'>('eco');
   const [previewStyles, setPreviewStyles] = useState<PreviewStyleOptions | undefined>(undefined);
+
+  const activeDateRef = useRef<string>(selectedDate);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const quickPrintRequestIdRef = useRef<number>(0);
 
   // Role Selection State
   const [userRole, setUserRole] = useState<UserRole | null>(null);
@@ -102,10 +108,20 @@ export default function Home() {
   }, [availableDates]);
 
   // Fetch sheet by date with triple redundancy (Cloud -> Local Server -> Browser LocalStorage)
+  // Uses AbortController + activeDateRef guard so rapid date switches never overwrite newer selections.
   const loadSheet = useCallback(async (date: string) => {
+    if (loadAbortRef.current) {
+      loadAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    setIsLoadingDate(true);
+
     try {
-      const res = await fetch(`/api/sheet?date=${date}`);
+      const res = await fetch(`/api/sheet?date=${date}`, { signal: controller.signal });
       const data = await res.json();
+      if (activeDateRef.current !== date) return;
+
       if (data.success && data.sheet) {
         const clean = sanitizeSheet(data.sheet);
         const hasData = (clean.lotteries || []).some(
@@ -136,16 +152,24 @@ export default function Home() {
         } catch { }
         setSheet(sanitizeSheet(createEmptySheet(date)));
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === 'AbortError' || activeDateRef.current !== date) return;
       console.error('Error loading sheet:', e);
       try {
         const cached = localStorage.getItem(`sinhala_lottery_sheet_${date}`);
         if (cached) {
-          setSheet(sanitizeSheet(JSON.parse(cached)));
-          return;
+          const parsed = sanitizeSheet(JSON.parse(cached));
+          if (parsed?.date === date) {
+            setSheet(parsed);
+            return;
+          }
         }
       } catch { }
       setSheet(sanitizeSheet(createEmptySheet(date)));
+    } finally {
+      if (activeDateRef.current === date) {
+        setIsLoadingDate(false);
+      }
     }
   }, []);
 
@@ -162,13 +186,17 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const dateParam = params.get('date');
       if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
-        if (dateParam !== selectedDate) {
+        if (dateParam !== activeDateRef.current) {
+          activeDateRef.current = dateParam;
           setSelectedDate(dateParam);
+          setSheet(sanitizeSheet(createEmptySheet(dateParam)));
         }
       } else {
         const savedDate = localStorage.getItem('sinhala_lottery_last_active_date');
-        if (savedDate && /^\d{4}-\d{2}-\d{2}$/.test(savedDate) && savedDate !== selectedDate) {
+        if (savedDate && /^\d{4}-\d{2}-\d{2}$/.test(savedDate) && savedDate !== activeDateRef.current) {
+          activeDateRef.current = savedDate;
           setSelectedDate(savedDate);
+          setSheet(sanitizeSheet(createEmptySheet(savedDate)));
         }
       }
 
@@ -191,7 +219,8 @@ export default function Home() {
     let unsubscribeCloud: (() => void) | undefined;
     import('@/lib/cloud-service').then(({ subscribeToCloudSheet }) => {
       unsubscribeCloud = subscribeToCloudSheet(selectedDate, (cloudSheet) => {
-        if (cloudSheet && cloudSheet.lotteries && cloudSheet.lotteries.length > 0) {
+        if (activeDateRef.current !== selectedDate) return;
+        if (cloudSheet && cloudSheet.date === selectedDate && cloudSheet.lotteries && cloudSheet.lotteries.length > 0) {
           setSheet((prev) => {
             const prevStr = JSON.stringify(prev);
             const nextStr = JSON.stringify(cloudSheet);
@@ -302,7 +331,15 @@ export default function Home() {
   }, [sheet]);
 
   // Direct Native Print (Zero Popups)
-  const handlePrint = (targetSheet: DailySheet = sheet) => {
+  const handlePrint = (explicitTargetSheet?: DailySheet) => {
+    const targetSheet = explicitTargetSheet || sheet;
+
+    // Never allow printing while current state is still loading or belongs to a different date
+    if (!explicitTargetSheet && (isLoadingDate || targetSheet.date !== activeDateRef.current)) {
+      showToast('දත්ත පූරණය වෙමින් පවතී... මඳක් රැඳී සිටින්න (Loading selected date...)', 'info');
+      return;
+    }
+
     const hasAnyData = (targetSheet.lotteries || []).some(
       l => !l.isNoDraw && l.numbers && l.numbers.length > 0 && l.numbers.some(n => n && n.trim() !== '')
     );
@@ -402,18 +439,30 @@ export default function Home() {
     }
   };
 
-  // Handle date change
+  // Handle date change: never preserve previous day's lottery numbers on the new date
   const handleDateChange = (newDate: string) => {
-    setSelectedDate(newDate);
-    const d = new Date(newDate);
-    const dayIdx = isNaN(d.getDay()) ? 1 : d.getDay();
-    const dayName = DAYS_OF_WEEK_SI[dayIdx] || 'සඳුදා';
+    if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
 
-    setSheet(prev => ({
-      ...prev,
-      date: newDate,
-      dayOfWeekSi: dayName,
-    }));
+    activeDateRef.current = newDate;
+    setIsLoadingDate(true);
+    setSelectedDate(newDate);
+
+    // Apply matching localStorage cache synchronously if present, otherwise clear to an empty sheet
+    let appliedFromCache = false;
+    try {
+      const cached = localStorage.getItem(`sinhala_lottery_sheet_${newDate}`);
+      if (cached) {
+        const parsed = sanitizeSheet(JSON.parse(cached));
+        if (parsed && parsed.date === newDate && Array.isArray(parsed.lotteries) && parsed.lotteries.length > 0) {
+          setSheet(parsed);
+          appliedFromCache = true;
+        }
+      }
+    } catch { }
+
+    if (!appliedFromCache) {
+      setSheet(sanitizeSheet(createEmptySheet(newDate)));
+    }
 
     if (typeof window !== 'undefined') {
       localStorage.setItem('sinhala_lottery_last_active_date', newDate);
@@ -425,31 +474,45 @@ export default function Home() {
 
   // 1-Click Quick Print from past days
   const handleQuickPrint = async (targetDate: string) => {
-    if (targetDate === selectedDate) {
+    const reqId = ++quickPrintRequestIdRef.current;
+
+    if (targetDate === activeDateRef.current && !isLoadingDate && sheet.date === targetDate) {
       handlePrint(sheet);
       return;
     }
 
-    handleDateChange(targetDate);
+    if (targetDate !== activeDateRef.current) {
+      handleDateChange(targetDate);
+    }
+
     try {
       const res = await fetch(`/api/sheet?date=${targetDate}`);
       const data = await res.json();
+      // Ignore stale response if the user clicked another day while fetching
+      if (quickPrintRequestIdRef.current !== reqId || activeDateRef.current !== targetDate) {
+        return;
+      }
       if (data.success && data.sheet) {
-        const hasAnyData = (data.sheet.lotteries || []).some(
+        const cleanSheet = sanitizeSheet(data.sheet);
+        const hasAnyData = (cleanSheet.lotteries || []).some(
           (l: any) => !l.isNoDraw && l.numbers && l.numbers.length > 0 && l.numbers.some((n: string) => n && n.trim() !== '')
         );
         if (!hasAnyData) {
           showToast(`⚠️ ${targetDate} සඳහා ලොතරැයි ප්‍රතිඵල නොමැත හෝ මකා දමා ඇත (No results for ${targetDate})`, 'error');
           return;
         }
-        setSheet(data.sheet);
-        handlePrint(data.sheet);
+        setSheet(cleanSheet);
+        setIsLoadingDate(false);
+        handlePrint(cleanSheet);
         return;
       }
+      showToast(`⚠️ ${targetDate} සඳහා ලොතරැයි ප්‍රතිඵල නොමැත හෝ මකා දමා ඇත (No results for ${targetDate})`, 'error');
     } catch (e) {
       console.warn('Quick print loading error:', e);
+      if (quickPrintRequestIdRef.current === reqId) {
+        showToast(`⚠️ ${targetDate} දත්ත ලබා ගැනීමට නොහැකි විය (Failed to load sheet for ${targetDate})`, 'error');
+      }
     }
-    handlePrint();
   };
 
   // Direct PDF export
@@ -540,7 +603,7 @@ export default function Home() {
         onExportPdf={handleExportPdf}
         exportBlockedErrors={[]}
         onPrint={() => handlePrint()}
-        isPrintDisabled={!hasSheetData}
+        isPrintDisabled={!hasSheetData || isLoadingDate}
         isExporting={isExporting}
       />
 
@@ -601,14 +664,14 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => handlePrint()}
-                disabled={!hasSheetData}
-                className={`w-full py-3 text-[15px] font-black rounded-xl flex items-center justify-center gap-2.5 transition-all mb-2 ${!hasSheetData
+                disabled={!hasSheetData || isLoadingDate}
+                className={`w-full py-3 text-[15px] font-black rounded-xl flex items-center justify-center gap-2.5 transition-all mb-2 ${(!hasSheetData || isLoadingDate)
                     ? 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-60'
                     : 'bg-[#15803d] hover:bg-[#166534] text-white shadow-sm active:scale-[0.97] cursor-pointer'
                   }`}
               >
                 <Printer className="w-5 h-5" />
-                <span className="font-sinhala">මුද්‍රණය කරන්න</span>
+                <span className="font-sinhala">{isLoadingDate ? 'පූරණය වෙමින්...' : 'මුද්‍රණය කරන්න'}</span>
               </button>
 
               <div className="flex gap-2">
@@ -748,7 +811,7 @@ export default function Home() {
             onExportPdf={handleExportPdf}
             onRequestPrint={() => handlePrint()}
             isExporting={isExporting}
-            canExport={hasSheetData}
+            canExport={hasSheetData && !isLoadingDate}
             printDensity={printDensity}
             onDensityChange={setPrintDensity}
             currentStyles={previewStyles}

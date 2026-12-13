@@ -156,10 +156,12 @@ function EditorContent() {
     }
   };
 
-  // Auto-save tracking refs
+  // Auto-save & race-condition tracking refs
   const lastSavedHashRef = useRef<string>('');
   const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isInitialLoadedRef = useRef<boolean>(false);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const quickPrintRequestIdRef = useRef<number>(0);
 
   // AI Verification states
   const [isAiVerifyModalOpen, setIsAiVerifyModalOpen] = useState<boolean>(false);
@@ -217,12 +219,21 @@ function EditorContent() {
   }, []);
 
   // Fetch sheet by date with triple redundancy (Cloud -> Local Server -> Browser LocalStorage)
+  // Aborts previous in-flight fetches and verifies activeDateRef so rapid switches never overwrite newer dates.
   const loadSheet = useCallback(async (date: string) => {
+    if (loadAbortRef.current) {
+      loadAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     isInitialLoadedRef.current = false;
     setIsLoadingDate(true);
     try {
-      const res = await fetch(`/api/sheet?date=${date}`);
+      const res = await fetch(`/api/sheet?date=${date}`, { signal: controller.signal });
       const data = await res.json();
+      if (activeDateRef.current !== date) return;
+
       if (data.success && data.sheet) {
         // Reconcile any placeholder sources from IndexedDB cache
         if (Array.isArray(data.sheet.sources)) {
@@ -253,6 +264,7 @@ function EditorContent() {
                 return s;
               })
             );
+            if (activeDateRef.current !== date) return;
             data.sheet.sources = reconciledSources;
           } catch { }
         }
@@ -284,10 +296,12 @@ function EditorContent() {
           const cached = localStorage.getItem(`sinhala_lottery_sheet_${date}`);
           if (cached) {
             const parsed = sanitizeSheet(JSON.parse(cached));
-            setSheet(parsed);
-            lastSavedHashRef.current = getSheetContentHash(parsed);
-            isInitialLoadedRef.current = true;
-            return;
+            if (parsed?.date === date) {
+              setSheet(parsed);
+              lastSavedHashRef.current = getSheetContentHash(parsed);
+              isInitialLoadedRef.current = true;
+              return;
+            }
           }
         } catch { }
         const empty = sanitizeSheet(createEmptySheet(date));
@@ -295,16 +309,19 @@ function EditorContent() {
         lastSavedHashRef.current = getSheetContentHash(empty);
         isInitialLoadedRef.current = true;
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.name === 'AbortError' || activeDateRef.current !== date) return;
       console.error('Error loading sheet:', e);
       try {
         const cached = localStorage.getItem(`sinhala_lottery_sheet_${date}`);
         if (cached) {
           const parsed = sanitizeSheet(JSON.parse(cached));
-          setSheet(parsed);
-          lastSavedHashRef.current = getSheetContentHash(parsed);
-          isInitialLoadedRef.current = true;
-          return;
+          if (parsed?.date === date) {
+            setSheet(parsed);
+            lastSavedHashRef.current = getSheetContentHash(parsed);
+            isInitialLoadedRef.current = true;
+            return;
+          }
         }
       } catch { }
       const empty = sanitizeSheet(createEmptySheet(date));
@@ -312,7 +329,9 @@ function EditorContent() {
       lastSavedHashRef.current = getSheetContentHash(empty);
       isInitialLoadedRef.current = true;
     } finally {
-      setIsLoadingDate(false);
+      if (activeDateRef.current === date) {
+        setIsLoadingDate(false);
+      }
     }
   }, []);
 
@@ -468,24 +487,39 @@ function EditorContent() {
 
   // 1-Click Quick Print from Calendar / 4-Day History Bar
   const handleQuickPrint = async (targetDate: string) => {
-    if (targetDate === selectedDate) {
+    const reqId = ++quickPrintRequestIdRef.current;
+
+    if (targetDate === activeDateRef.current && !isLoadingDate && sheet.date === targetDate) {
       handlePrint(sheet);
       return;
     }
 
-    handleDateChange(targetDate);
+    if (targetDate !== activeDateRef.current) {
+      handleDateChange(targetDate);
+    }
+
     try {
       const res = await fetch(`/api/sheet?date=${targetDate}`);
       const data = await res.json();
-      if (data.success && data.sheet) {
-        setSheet(data.sheet);
-        handlePrint(data.sheet);
+      if (quickPrintRequestIdRef.current !== reqId || activeDateRef.current !== targetDate) {
         return;
       }
+      if (data.success && data.sheet) {
+        const cleanSheet = sanitizeSheet(data.sheet);
+        setSheet(cleanSheet);
+        lastSavedHashRef.current = getSheetContentHash(cleanSheet);
+        isInitialLoadedRef.current = true;
+        setIsLoadingDate(false);
+        handlePrint(cleanSheet);
+        return;
+      }
+      showToast(`No results found for ${targetDate}`, 'error');
     } catch (e) {
       console.warn('Quick print loading error:', e);
+      if (quickPrintRequestIdRef.current === reqId) {
+        showToast(`Failed to load sheet for ${targetDate}`, 'error');
+      }
     }
-    handlePrint();
   };
 
   // Save current sheet
@@ -1208,7 +1242,13 @@ function EditorContent() {
   };
 
   // Direct Native Print (Zero Popups)
-  const handlePrint = (targetSheet: DailySheet = sheet) => {
+  const handlePrint = (explicitTargetSheet?: DailySheet) => {
+    const targetSheet = explicitTargetSheet || sheet;
+    if (!explicitTargetSheet && (isLoadingDate || targetSheet.date !== activeDateRef.current)) {
+      showToast('දත්ත පූරණය වෙමින් පවතී... මඳක් රැඳී සිටින්න (Loading selected date...)', 'info');
+      return;
+    }
+
     directPrintSheet(targetSheet, {
       styleOptions: previewStyles,
       onSuccess: () => showToast('මුද්‍රණ කවුළුව විවෘත විය (Print dialog opened)', 'success'),
@@ -1765,6 +1805,7 @@ function EditorContent() {
         isSaving={isSaving}
         isExporting={isExporting}
         exportBlockedErrors={exportBlockedErrors}
+        isPrintDisabled={isLoadingDate}
         onPrint={() => handlePrint()}
       />
 
